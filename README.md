@@ -37,7 +37,7 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 | Layer            | Technology                                                        |
 |------------------|-------------------------------------------------------------------|
 | Backend API      | FastAPI (Python 3.11+)                                            |
-| Frontend         | React 18, Vite, Tailwind CSS, shadcn/ui                           |
+| Frontend         | React 19, Vite, Tailwind CSS, shadcn/ui                           |
 | LLM              | Google Gemini 3.5 Flash Lite (via `google-genai` SDK)             |
 | Embeddings       | Google `gemini-embedding-2`                                       |
 | Web Grounding    | Native Google Search Grounding (`types.GoogleSearch`)             |
@@ -51,7 +51,7 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 ### Prerequisites
 
 - **Python 3.11** (Highly recommended. Newer experimental versions like 3.13 or 3.14 will crash with `protobuf` C-extension errors during local development).
-- **Node.js 18+** (for the frontend)
+- **Node.js 22** (for the frontend)
 - A Google AI Studio API Key — [get one here](https://aistudio.google.com/app/apikey)
 
 ### 1. Setup Backend Environment
