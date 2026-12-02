@@ -6,7 +6,6 @@ Amy is an internal RAG-powered Assistant Coach for Amnesia Esports. It connects 
 
 Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 
-<!-- Replace the path below with an actual screenshot of the new React chat interface -->
 ![Amy Chat Interface](docs/assets/app_screenshot.png)
 
 ---
