@@ -1,5 +1,5 @@
 import * as React from "react"
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
 import rehypeKatex from "rehype-katex"
@@ -11,13 +11,23 @@ import {
   MessageScrollerViewport,
   MessageScrollerContent,
   MessageScrollerItem,
-  MessageScrollerButton
+  MessageScrollerButton,
 } from "./components/ui/message-scroller"
 import { Message, MessageContent, MessageGroup } from "./components/ui/message"
 import { Bubble, BubbleContent } from "./components/ui/bubble"
 import { Textarea } from "./components/ui/textarea"
 import { Button } from "./components/ui/button"
-import { SendHorizontal, Sparkles, FileText, Lightbulb, Moon, Sun, Plus, Globe, Brain } from "lucide-react"
+import {
+  SendHorizontal,
+  Sparkles,
+  FileText,
+  Lightbulb,
+  Moon,
+  Sun,
+  Plus,
+  Globe,
+  Brain,
+} from "lucide-react"
 import { AmyLogo } from "./components/AmyLogo"
 
 type ChatMessage = {
@@ -29,9 +39,18 @@ type ChatMessage = {
 }
 
 const SUGGESTIONS = [
-  { icon: <Sparkles className="size-4" />, text: "What is the overall strategy?" },
-  { icon: <FileText className="size-4" />, text: "Summarize the latest patch notes." },
-  { icon: <Lightbulb className="size-4" />, text: "How can we improve our mid-game?" },
+  {
+    icon: <Sparkles className="size-4" />,
+    text: "What is the overall strategy?",
+  },
+  {
+    icon: <FileText className="size-4" />,
+    text: "Summarize the latest patch notes.",
+  },
+  {
+    icon: <Lightbulb className="size-4" />,
+    text: "How can we improve our mid-game?",
+  },
 ]
 
 export function App() {
@@ -60,7 +79,7 @@ export function App() {
   }
 
   const toggleTheme = () => {
-    setTheme(prev => prev === "dark" ? "light" : "dark")
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"))
   }
 
   const handleSend = async (content: string) => {
@@ -86,13 +105,18 @@ export function App() {
       const response = await askQuestion({
         question: content.trim(),
         enable_google_search: enableGoogleSearch,
-        top_k: enableDeepSearch ? 15 : undefined
+        top_k: enableDeepSearch ? 15 : undefined,
       })
 
       setMessages((prev) =>
         prev.map((m) =>
           m.id === typingId
-            ? { ...m, content: response.answer, isTyping: false, sources: response.sources }
+            ? {
+                ...m,
+                content: response.answer,
+                isTyping: false,
+                sources: response.sources,
+              }
             : m
         )
       )
@@ -102,7 +126,9 @@ export function App() {
         const last = newMessages[newMessages.length - 1]
         if (last && last.isTyping) {
           const message =
-            error instanceof Error && error.message ? error.message : "Failed to fetch response."
+            error instanceof Error && error.message
+              ? error.message
+              : "Failed to fetch response."
           last.content = `Error: ${message}`
           last.isTyping = false
         }
@@ -126,39 +152,40 @@ export function App() {
   }
 
   return (
-    <div className="flex h-dvh w-full flex-col bg-background font-sans selection:bg-primary/20 relative">
+    <div className="relative flex h-dvh w-full flex-col bg-background font-sans selection:bg-primary/20">
       <header
-        className={`absolute top-0 left-0 right-0 z-50 flex items-center justify-between p-4 md:px-8 md:py-6 transition-all duration-500 ${messages.length > 0
-          ? "bg-background/90 backdrop-blur-md border-b border-border/50 shadow-sm lg:bg-transparent lg:backdrop-blur-none lg:border-transparent lg:shadow-none"
-          : "bg-transparent"
-          }`}
+        className={`absolute top-0 right-0 left-0 z-50 flex items-center justify-between p-4 transition-all duration-500 md:px-8 md:py-6 ${
+          messages.length > 0
+            ? "border-b border-border/50 bg-background/90 shadow-sm backdrop-blur-md lg:border-transparent lg:bg-transparent lg:shadow-none lg:backdrop-blur-none"
+            : "bg-transparent"
+        }`}
       >
-        <div className="flex items-center gap-2.5 pointer-events-none">
+        <div className="pointer-events-none flex items-center gap-2.5">
           {messages.length > 0 && (
-            <div className="animate-in fade-in duration-500">
+            <div className="animate-in duration-500 fade-in">
               <AmyLogo className="size-8 text-chart-4" />
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 animate-in fade-in duration-500">
+        <div className="flex animate-in items-center gap-2 duration-500 fade-in">
           <Button
             variant="ghost"
             size="icon"
             onClick={toggleTheme}
-            className="rounded-full text-muted-foreground hover:text-foreground transition-all"
+            className="rounded-full text-muted-foreground transition-all hover:text-foreground"
             title="Toggle Theme"
           >
             {theme === "dark" ? (
-              <Sun className="size-5 animate-in zoom-in-50 spin-in-90 duration-300" />
+              <Sun className="size-5 animate-in duration-300 zoom-in-50 spin-in-90" />
             ) : (
-              <Moon className="size-5 animate-in zoom-in-50 -spin-in-90 duration-300" />
+              <Moon className="size-5 animate-in duration-300 zoom-in-50 -spin-in-90" />
             )}
           </Button>
           <Button
             variant="default"
             onClick={handleResetChat}
-            className="rounded-full shadow-sm gap-1.5 px-4 h-10 font-medium"
+            className="h-10 gap-1.5 rounded-full px-4 font-medium shadow-sm"
           >
             <Plus className="size-4" />
             <span>New Chat</span>
@@ -166,22 +193,22 @@ export function App() {
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col items-center w-full">
+      <main className="flex min-h-0 w-full flex-1 flex-col items-center">
         {messages.length === 0 ? (
-          <div className="relative flex flex-1 flex-col items-center justify-center w-full max-w-3xl gap-8 px-4 animate-in fade-in slide-in-from-bottom-8 duration-700 ease-out pt-18">
-            <div className="pointer-events-none absolute bottom-1/3 left-1/2 -translate-x-1/2 w-full max-w-3xl h-64 bg-chart-3/20 blur-[125px] rounded-[100%]" />
+          <div className="relative flex w-full max-w-3xl flex-1 animate-in flex-col items-center justify-center gap-8 px-4 pt-18 duration-700 ease-out fade-in slide-in-from-bottom-8">
+            <div className="pointer-events-none absolute bottom-1/3 left-1/2 h-64 w-full max-w-3xl -translate-x-1/2 rounded-[100%] bg-chart-3/20 blur-[125px]" />
 
             <div className="flex flex-col items-center gap-4 text-center">
               <AmyLogo className="size-16" />
-              <h1 className="text-4xl md:text-5xl font-bold tracking-tight bg-linear-to-r from-primary via-chart-2 to-primary bg-clip-text text-transparent animate-gradient-text drop-shadow-sm pb-1">
+              <h1 className="animate-gradient-text bg-linear-to-r from-primary via-chart-2 to-primary bg-clip-text pb-1 text-4xl font-bold tracking-tight text-transparent drop-shadow-sm md:text-5xl">
                 Hi, I'm Amy
               </h1>
-              <p className="text-muted-foreground text-lg max-w-md">
+              <p className="max-w-md text-lg text-muted-foreground">
                 Your AI Assistant Coach. How can I help you and the team today?
               </p>
             </div>
 
-            <div className="flex flex-wrap justify-center gap-3 w-full max-w-2xl mt-4">
+            <div className="mt-4 flex w-full max-w-2xl flex-wrap justify-center gap-3">
               {SUGGESTIONS.map((s, i) => (
                 <Button
                   key={i}
@@ -199,27 +226,42 @@ export function App() {
           <MessageScrollerProvider>
             <MessageScroller className="w-full flex-1">
               <MessageScrollerViewport>
-                <MessageScrollerContent className="w-full max-w-3xl mx-auto px-4 pb-8 pt-20">
+                <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 pt-20 pb-8">
                   <MessageGroup>
                     {messages.map((message) => (
                       <MessageScrollerItem key={message.id}>
-                        <Message align={message.role === "user" ? "end" : "start"} className="mb-6">
-                          <MessageContent className={message.role === "user" ? "" : "w-full max-w-full"}>
+                        <Message
+                          align={message.role === "user" ? "end" : "start"}
+                          className="mb-6"
+                        >
+                          <MessageContent
+                            className={
+                              message.role === "user" ? "" : "w-full max-w-full"
+                            }
+                          >
                             {message.isTyping ? (
-                              <div className="flex w-full items-center gap-3 py-2 mt-2">
+                              <div className="mt-2 flex w-full items-center gap-3 py-2">
                                 <AmyLogo className="size-5 animate-pulse text-chart-4" />
-                                <span className="text-sm font-medium text-muted-foreground animate-pulse tracking-wide">
+                                <span className="animate-pulse text-sm font-medium tracking-wide text-muted-foreground">
                                   Thinking...
                                 </span>
                               </div>
                             ) : message.role === "user" ? (
-                              <Bubble variant="default" className="max-w-[80%] rounded-2xl">
-                                <BubbleContent className="px-5 py-3 text-[15px]">{message.content}</BubbleContent>
+                              <Bubble
+                                variant="default"
+                                className="max-w-[80%] rounded-2xl"
+                              >
+                                <BubbleContent className="px-5 py-3 text-[15px]">
+                                  {message.content}
+                                </BubbleContent>
                               </Bubble>
                             ) : (
-                              <Bubble variant="ghost" className="w-full max-w-full">
+                              <Bubble
+                                variant="ghost"
+                                className="w-full max-w-full"
+                              >
                                 <BubbleContent className="w-full max-w-full">
-                                  <div className="prose prose-sm md:prose-base dark:prose-invert prose-p:leading-relaxed prose-pre:p-0 max-w-none text-foreground w-full">
+                                  <div className="prose prose-sm w-full max-w-none text-foreground md:prose-base dark:prose-invert prose-p:leading-relaxed prose-pre:p-0">
                                     <ReactMarkdown
                                       remarkPlugins={[remarkGfm, remarkMath]}
                                       rehypePlugins={[rehypeKatex]}
@@ -227,15 +269,19 @@ export function App() {
                                       {message.content}
                                     </ReactMarkdown>
                                   </div>
-                                  {message.sources && message.sources.length > 0 && (
-                                    <div className="mt-4 flex flex-wrap gap-2">
-                                      {message.sources.map((s, i) => (
-                                        <span key={i} className="text-xs bg-muted/50 text-muted-foreground px-2 py-1 rounded-md border border-border/50">
-                                          {s.title || s.file_name || "Source"}
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
+                                  {message.sources &&
+                                    message.sources.length > 0 && (
+                                      <div className="mt-4 flex flex-wrap gap-2">
+                                        {message.sources.map((s, i) => (
+                                          <span
+                                            key={i}
+                                            className="rounded-md border border-border/50 bg-muted/50 px-2 py-1 text-xs text-muted-foreground"
+                                          >
+                                            {s.title || s.file_name || "Source"}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
                                 </BubbleContent>
                               </Bubble>
                             )}
@@ -252,7 +298,7 @@ export function App() {
           </MessageScrollerProvider>
         )}
 
-        <div className="w-full max-w-3xl shrink-0 px-4 pb-6 pt-2">
+        <div className="w-full max-w-3xl shrink-0 px-4 pt-2 pb-6">
           <form
             onSubmit={handleSubmit}
             className="relative flex w-full flex-col gap-2 rounded-3xl border bg-card p-2 shadow-sm focus-within:ring-1 focus-within:ring-ring"
@@ -262,20 +308,21 @@ export function App() {
               onChange={(e) => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Ask Amy anything..."
-              className="min-h-13 w-full resize-none border-0 bg-transparent px-4 py-3.5 focus-visible:ring-0 max-h-48 scrollbar-none text-base"
+              className="max-h-48 min-h-13 w-full resize-none scrollbar-none border-0 bg-transparent px-4 py-3.5 text-base focus-visible:ring-0"
               rows={1}
             />
             <div className="flex items-center justify-between px-2 pb-1">
-              <div className="flex items-center gap-1 text-muted-foreground pl-1">
+              <div className="flex items-center gap-1 pl-1 text-muted-foreground">
                 <Button
                   type="button"
                   variant={enableGoogleSearch ? "outline" : "ghost"}
                   size="sm"
                   onClick={() => setEnableGoogleSearch(!enableGoogleSearch)}
-                  className={`rounded-full gap-2 text-[13px] h-8 px-3 transition-all ${enableGoogleSearch
-                    ? 'border-chart-3/40 bg-chart-3/10 text-chart-3 hover:bg-chart-3/20 hover:text-chart-3'
-                    : 'text-muted-foreground hover:text-foreground'
-                    }`}
+                  className={`h-8 gap-2 rounded-full px-3 text-[13px] transition-all ${
+                    enableGoogleSearch
+                      ? "border-chart-3/40 bg-chart-3/10 text-chart-3 hover:bg-chart-3/20 hover:text-chart-3"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
                 >
                   <Globe className="size-4" />
                   Web Search
@@ -285,10 +332,11 @@ export function App() {
                   variant={enableDeepSearch ? "outline" : "ghost"}
                   size="sm"
                   onClick={() => setEnableDeepSearch(!enableDeepSearch)}
-                  className={`rounded-full gap-2 text-[13px] h-8 px-3 transition-all ${enableDeepSearch
-                    ? 'border-chart-3/40 bg-chart-3/10 text-chart-3 hover:bg-chart-3/20 hover:text-chart-3'
-                    : 'text-muted-foreground hover:text-foreground'
-                    }`}
+                  className={`h-8 gap-2 rounded-full px-3 text-[13px] transition-all ${
+                    enableDeepSearch
+                      ? "border-chart-3/40 bg-chart-3/10 text-chart-3 hover:bg-chart-3/20 hover:text-chart-3"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
                 >
                   <Brain className="size-4" />
                   Deep Search
