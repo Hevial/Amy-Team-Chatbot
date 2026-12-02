@@ -96,12 +96,14 @@ export function App() {
             : m
         )
       )
-    } catch (error: any) {
+    } catch (error) {
       setMessages((prev) => {
         const newMessages = [...prev]
         const last = newMessages[newMessages.length - 1]
         if (last && last.isTyping) {
-          last.content = `Error: ${error.message || "Failed to fetch response."}`
+          const message =
+            error instanceof Error && error.message ? error.message : "Failed to fetch response."
+          last.content = `Error: ${message}`
           last.isTyping = false
         }
         return newMessages

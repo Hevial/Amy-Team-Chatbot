@@ -11,7 +11,7 @@ export interface SourceNode {
   url?: string;
   title?: string;
   score?: number;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 export interface QueryResponse {
@@ -41,7 +41,7 @@ export async function askQuestion(request: QueryRequest): Promise<QueryResponse>
       if (errorData.detail) {
         errorDetail = errorData.detail;
       }
-    } catch (e) {
+    } catch {
       // Ignored if json parsing fails
     }
     throw new Error(errorDetail);
