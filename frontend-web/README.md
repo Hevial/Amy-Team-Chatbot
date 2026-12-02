@@ -1,21 +1,54 @@
-# React + TypeScript + Vite + shadcn/ui
+# Amy — Web Frontend
 
-This is a template for a new Vite project with React, TypeScript, and shadcn/ui.
+The chat UI for Amy, built with React 19, Vite, TypeScript, Tailwind CSS 4 and shadcn/ui (Base UI primitives).
 
-## Adding components
+For the project overview, backend setup and deployment, see the [main README](../README.md).
 
-To add components to your app, run the following command:
+## Requirements
+
+- Node.js 22 (the same version the Docker build uses)
+- The FastAPI backend running locally on port 8080 (see the main README)
+
+## Local development
 
 ```bash
-npx shadcn@latest add button
+cp .env.example .env   # sets VITE_API_URL=http://localhost:8080
+npm ci
+npm run dev            # http://localhost:5173
 ```
 
-This will place the ui components in the `src/components` directory.
+`VITE_API_URL` is the backend base URL. When it is empty, the app calls the API on the same origin it was served from. This is how it runs in production, where FastAPI serves the built files.
 
-## Using components
+## Scripts
 
-To use the components in your app, import them as follows:
+| Command             | What it does                                    |
+|---------------------|-------------------------------------------------|
+| `npm run dev`       | Start the Vite dev server with hot reload       |
+| `npm run build`     | Type-check and build into `dist/`               |
+| `npm run preview`   | Serve the `dist/` build locally                 |
+| `npm run lint`      | Run ESLint                                      |
+| `npm run typecheck` | Run the TypeScript compiler without emitting    |
+| `npm run format`    | Format the code with Prettier                   |
 
-```tsx
-import { Button } from "@/components/ui/button"
+## Structure
+
+```text
+src/
+├── App.tsx              Chat screen: messages, input, Web/Deep Search toggles
+├── lib/api.ts           API client and request/response types
+├── components/
+│   ├── AmyLogo.tsx
+│   ├── theme-provider.tsx
+│   └── ui/              shadcn/ui components
+└── index.css            Tailwind setup and theme tokens (light/dark)
 ```
+
+The types in `src/lib/api.ts` mirror the backend Pydantic models in `src/models.py`. When you change one, update the other.
+
+## Adding shadcn/ui components
+
+```bash
+npx shadcn@latest add <component>
+```
+
+Components are added to `src/components/ui/` using the settings in `components.json`.
