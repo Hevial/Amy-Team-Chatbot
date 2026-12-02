@@ -72,6 +72,7 @@ app.add_middleware(
 async def root():
     """Redirect root to Swagger UI documentation."""
     from fastapi.responses import RedirectResponse
+
     return RedirectResponse(url="/docs")
 
 
