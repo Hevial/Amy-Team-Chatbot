@@ -3,27 +3,35 @@
 .gitignore
 
 # Python compilation artifacts
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.pytest_cache/
-.coverage
-htmlcov/
+# Unlike .gitignore, patterns here only match at the root of the build context
+# unless they start with **/.
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+**/.coverage
+**/htmlcov/
 
 # Virtual environments
-.venv/
-venv/
-ENV/
+**/.venv/
+**/venv/
 
 # IDE configurations
 .vscode/
 .idea/
 
 # Environment variables
-.env
-.env.local
+**/.env
+**/.env.local
 
 # We exclude the local persistent database to avoid copying heavy files.
 # The container will create its own or mount a volume.
 # chroma_db/  <-- Commented out to allow DB packaging for Cloud Run MVP
+
+# Not needed to build the image: dependencies and build output are recreated inside
+# the build stages, and tests, docs and CI config never ship.
+**/node_modules/
+**/dist/
+backend/tests/
+docs/
+.github/

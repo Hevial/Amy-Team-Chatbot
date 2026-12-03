@@ -8,18 +8,18 @@ minimize latency on incoming requests.
 """
 
 import logging
-import os
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from src import __version__
-from src.config import settings
-from src.engine import HybridRAGEngine, get_indexed_document_count
-from src.models import HealthResponse, QueryRequest, QueryResponse, SourceNode
+from app import __version__
+from app.config import settings
+from app.engine import HybridRAGEngine, get_indexed_document_count
+from app.models import HealthResponse, QueryRequest, QueryResponse, SourceNode
 
 logger = logging.getLogger(__name__)
 
@@ -188,9 +188,18 @@ async def query_assistant(request: QueryRequest):
         ) from e
 
 
+# The React build lives in frontend/dist at the repository root. The container mirrors
+# this layout (/app/backend/app and /app/frontend/dist), so the same path works in both.
+FRONTEND_DIST_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
 # Mount static files for the React frontend (must be at the bottom to avoid hijacking API routes)
-frontend_dist_path = os.path.join(os.path.dirname(__file__), "..", "frontend-web", "dist")
-if os.path.isdir(frontend_dist_path):
+if FRONTEND_DIST_DIR.is_dir():
     # Remove the root route if we are mounting static files on /
     app.router.routes = [r for r in app.router.routes if getattr(r, "path", None) != "/"]
-    app.mount("/", StaticFiles(directory=frontend_dist_path, html=True), name="frontend")
+    app.mount("/", StaticFiles(directory=FRONTEND_DIST_DIR, html=True), name="frontend")
+else:
+    logger.warning(
+        "Frontend build not found at '%s': serving the API only. "
+        "Run 'npm run build' in frontend/ to serve the UI.",
+        FRONTEND_DIST_DIR,
+    )

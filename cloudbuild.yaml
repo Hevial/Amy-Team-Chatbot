@@ -12,6 +12,8 @@ steps:
   # ==============================================================================
   - name: 'python:3.11-slim'
     id: 'generate-vectordb'
+    # Run from backend/ so the index is written to backend/chroma_db, where the Dockerfile copies it from.
+    dir: 'backend'
     entrypoint: 'bash'
     secretEnv: ['GOOGLE_API_KEY']
     args:

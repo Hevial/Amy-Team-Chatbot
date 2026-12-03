@@ -5,11 +5,11 @@ FROM node:22-alpine AS frontend-builder
 WORKDIR /app
 
 # Install dependencies first for better layer caching
-COPY frontend-web/package.json frontend-web/package-lock.json* ./
+COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 
 # Copy source and build
-COPY frontend-web/ ./
+COPY frontend/ ./
 RUN npm run build
 
 
@@ -26,7 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install python dependencies into a local directory
-COPY requirements.txt .
+COPY backend/requirements.txt .
 RUN pip install uv && uv pip install --system --no-cache-dir --prefix=/install -r requirements.txt
 
 
@@ -34,19 +34,22 @@ RUN pip install uv && uv pip install --system --no-cache-dir --prefix=/install -
 # Stage 3: Final Runtime Image (Unified Container for Cloud Run)
 # ==============================================================================
 FROM python:3.11-slim
-WORKDIR /app
+
+# The image mirrors the repository layout (/app/backend, /app/frontend/dist), so the
+# backend finds the React build at the same relative path as in local development.
+WORKDIR /app/backend
 
 # Copy the compiled python dependencies
 COPY --from=backend-builder /install /usr/local
 
 # Copy backend application source code
-COPY src/ ./src/
-COPY data/ ./data/
-COPY scripts/ ./scripts/
-COPY chroma_db/ ./chroma_db/
+COPY backend/app/ ./app/
+COPY backend/data/ ./data/
+COPY backend/scripts/ ./scripts/
+COPY backend/chroma_db/ ./chroma_db/
 
 # Copy the compiled React static files
-COPY --from=frontend-builder /app/dist ./frontend-web/dist
+COPY --from=frontend-builder /app/dist /app/frontend/dist
 
 # Create a non-root user for security (Standard for GCP Cloud Run)
 RUN useradd -m -r appuser && \
@@ -64,4 +67,4 @@ ENV PORT=8080
 EXPOSE 8080
 
 # Start the FastAPI application via Uvicorn (serves API + React static files)
-CMD sh -c "uvicorn src.main:app --host 0.0.0.0 --port ${PORT:-8080}"
+CMD sh -c "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"

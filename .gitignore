@@ -44,8 +44,8 @@ chroma_db/
 !chroma_db/.gitkeep
 
 # ----- Source Documents (user-provided, not tracked) -----
-data/*
-!data/samples/
+backend/data/*
+!backend/data/samples/
 
 # ----- Docker -----
 docker-compose.override.yml

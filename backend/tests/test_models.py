@@ -1,4 +1,4 @@
-from src.models import QueryRequest, QueryResponse, SourceNode
+from app.models import QueryRequest, QueryResponse, SourceNode
 
 
 def test_query_request_validation():

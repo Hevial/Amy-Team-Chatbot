@@ -6,7 +6,7 @@ This module provides a single, validated, and typed configuration object
 that is shared across the entire application.
 
 Usage:
-    from src.config import settings
+    from app.config import settings
     print(settings.llm_model)
 """
 

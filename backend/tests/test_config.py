@@ -1,6 +1,6 @@
 import os
 
-from src.config import Settings
+from app.config import Settings
 
 
 def test_settings_default():

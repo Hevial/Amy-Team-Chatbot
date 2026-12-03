@@ -16,7 +16,7 @@ from llama_index.core import VectorStoreIndex
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 from llama_index.vector_stores.chroma import ChromaVectorStore
 
-from src.config import settings
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
