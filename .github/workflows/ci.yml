@@ -20,16 +20,21 @@ jobs:
   backend:
     name: Backend
     runs-on: ubuntu-latest
+    # Every `run:` step below executes inside backend/.
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v7
 
       # Python 3.11 matches the production image. The pip cache is keyed on the
-      # requirements files, so it is reused until they change.
+      # requirements files, so it is reused until they change. `working-directory` does
+      # not apply to `uses:` steps, so the path is given from the repository root.
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: requirements*.txt
+          cache-dependency-path: backend/requirements*.txt
 
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
@@ -48,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend-web
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v7
 
@@ -56,7 +61,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend-web/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
         run: npm ci
