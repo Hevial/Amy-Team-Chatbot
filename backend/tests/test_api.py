@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import FRONTEND_DIST_DIR, app
 
 client = TestClient(app)
 
@@ -22,3 +22,12 @@ def test_query_without_engine():
     response = client.post("/query", json={"question": "Test question", "top_k": 3})
     assert response.status_code == 503
     assert "Query engine is not initialized" in response.json()["detail"]
+
+
+def test_frontend_dist_dir_points_at_frontend():
+    """The React build path must resolve inside the frontend project.
+
+    The build itself does not exist in CI, but its parent folder does: if the
+    repository layout changes, this fails instead of the UI silently going missing.
+    """
+    assert (FRONTEND_DIST_DIR.parent / "package.json").is_file()
