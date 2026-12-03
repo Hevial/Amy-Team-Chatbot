@@ -59,7 +59,7 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 ```bash
 # Clone the repository
 git clone https://github.com/Hevial/Amy-Team-Chatbot.git
-cd Amy-Team-Chatbot
+cd Amy-Team-Chatbot/backend
 
 # Create and activate a virtual environment
 python -m venv .venv
@@ -72,17 +72,17 @@ pip install -r requirements.txt
 
 ### 2. Configure Settings
 
-Copy the example environment file and insert your API key:
+From `backend/`, copy the example environment file and insert your API key:
 
 ```bash
 cp .env.example .env
 ```
 
-Open `.env` and set `GOOGLE_API_KEY` to the value you obtained from Google AI Studio.
+Open `backend/.env` and set `GOOGLE_API_KEY` to the value you obtained from Google AI Studio.
 
 ### 3. Ingest Documents
 
-The `data/samples/` directory ships with sample rulebooks and patch notes. To generate embeddings and store them in ChromaDB, run:
+The `backend/data/samples/` directory ships with sample rulebooks and patch notes. To generate embeddings and store them in ChromaDB, run from `backend/`:
 
 ```bash
 python -m scripts.ingest
@@ -94,15 +94,15 @@ Start the backend and frontend in two separate terminal windows.
 
 **Terminal 1: FastAPI Backend**
 ```bash
-# Ensure your virtual environment is active
-uvicorn src.main:app --reload --port 8080
+# From backend/, with the virtual environment active
+uvicorn app.main:app --reload --port 8080
 ```
 - API Docs: `http://localhost:8080/docs`
 
 **Terminal 2: React Frontend**
 ```bash
-cd frontend-web
-npm install
+cd frontend
+npm ci
 npm run dev
 ```
 - Web App: `http://localhost:5173` (or the port specified by Vite)
@@ -114,7 +114,7 @@ npm run dev
 This project uses a **Unified Container Architecture** (Multi-stage build). The React frontend is compiled into static files and served directly by the FastAPI backend. This is the optimal architecture for production deployments.
 
 ```bash
-# Ensure your .env file exists with the GOOGLE_API_KEY set
+# Ensure backend/.env exists with the GOOGLE_API_KEY set
 docker-compose up --build
 ```
 
@@ -180,20 +180,23 @@ These scripts use `gcloud run deploy --source .` to automatically trigger a Clou
 
 ```text
 Amy-Team-Chatbot/
-├── data/                      Source documents (Markdown, PDFs, etc.)
-│   └── samples/               Demo files (Valorant rules, patch notes)
-├── chroma_db/                 Local vector database storage
-├── frontend-web/              Modern React UI (Vite + Tailwind + shadcn/ui)
-│   ├── src/                   React components, hooks, and API client
-│   └── package.json           Node dependencies
-├── scripts/
-│   └── ingest.py              Document embedding and ingestion pipeline
-├── src/
-│   ├── config.py              Pydantic settings
-│   ├── engine.py              Hybrid RAG engine (ChromaDB + Google Search)
-│   ├── main.py                FastAPI application
-│   └── models.py              Pydantic schemas
-└── requirements.txt           Backend dependencies
+├── backend/
+│   ├── app/
+│   │   ├── config.py          Pydantic settings
+│   │   ├── engine.py          Hybrid RAG engine (ChromaDB + Google Search)
+│   │   ├── main.py            FastAPI application
+│   │   └── models.py          Pydantic schemas
+│   ├── data/samples/          Demo source documents (Valorant rules, patch notes)
+│   ├── scripts/ingest.py      Document embedding and ingestion pipeline
+│   ├── tests/                 Pytest suite
+│   ├── chroma_db/             Local vector database (generated, not tracked)
+│   ├── pyproject.toml         Ruff and Pyright configuration
+│   └── requirements.txt       Backend dependencies
+├── frontend/                  React UI (Vite + Tailwind + shadcn/ui)
+├── docs/                      Documentation assets
+├── Dockerfile                 Single image: builds the frontend, serves it with FastAPI
+├── cloudbuild.yaml            Cloud Build pipeline (ingest, build, push, deploy)
+└── docker-compose.yml         Local container setup
 ```
 
 ---
