@@ -141,38 +141,22 @@ This ensures Cloud Run only needs to manage and scale **one container** per inst
 
 ### Prerequisites
 
-1. Install the [Google Cloud SDK](https://cloud.google.com/sdk/docs/install).
-2. Authenticate: `gcloud auth login`
-3. Set your project: `gcloud config set project YOUR_PROJECT_ID`
-4. Enable Secret Manager and Cloud Build APIs in your GCP console.
+- A Google Cloud project with billing enabled.
+- The Cloud Build, Cloud Run, Artifact Registry and Secret Manager APIs enabled.
+- The service account that runs the builds needs these roles: Artifact Registry Writer, Cloud Run Admin, Service Account User and Secret Manager Secret Accessor.
+- The Cloud Run service's runtime service account needs Secret Manager Secret Accessor on the `google_api_key` secret, which is mounted as `GOOGLE_API_KEY`.
 
-### CI/CD Deployment (Recommended)
+### CI/CD Deployment
 
-This project uses `cloudbuild.yaml` to define a professional Continuous Deployment pipeline directly from GitHub.
+This project uses `cloudbuild.yaml` to define a Continuous Deployment pipeline directly from GitHub.
 
-1. Create an **Artifact Registry** repository (e.g., `amnesia-repo`) in your preferred region.
-2. Store your Google AI Studio API Key in **Secret Manager** as `google_api_key`.
-3. Open `cloudbuild.yaml` and update the `substitutions` block at the bottom to match your repository name, service name, and region.
-4. In the GCP Console, go to **Cloud Run** -> **Create Service**.
-5. Select **Continuously deploy from a repository**, connect your GitHub repo, and choose **Cloud Build (cloudbuild.yaml)** as the build type.
+1. Open `cloudbuild.yaml` and set the `substitutions` block at the bottom to your Artifact Registry repository name, Cloud Run service name and region.
+2. Create a Docker repository in Artifact Registry, with the name and region you set in step 1.
+3. Store your Google AI Studio API key in **Secret Manager** as `google_api_key`.
+4. In the GCP Console, go to **Cloud Run** -> **Create Service**, select **Continuously deploy from a repository**, connect your GitHub repo, and choose **Cloud Build (cloudbuild.yaml)** as the build type.
+5. Remove the substitution variables the console adds to the generated trigger: `cloudbuild.yaml` is the single source of truth for them.
 
-Every `git push` will now automatically trigger Cloud Build, compile the multi-stage Dockerfile, and update the Cloud Run service with zero downtime.
-
-### Alternative: Manual Deployment
-
-If you prefer to deploy manually from your local machine without GitHub integration, use the included deployment scripts:
-
-**Windows (PowerShell):**
-```powershell
-.\deploy_gcp.ps1
-```
-
-**Linux / macOS:**
-```bash
-./deploy_gcp.sh
-```
-
-These scripts use `gcloud run deploy --source .` to automatically trigger a Cloud Build job from your local files.
+Every merge into `main` will now automatically trigger Cloud Build, compile the multi-stage Dockerfile, and update the Cloud Run service with zero downtime.
 
 ---
 
