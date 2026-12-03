@@ -11,12 +11,12 @@ services:
     ports:
       - "8080:8080"
     env_file:
-      - .env
+      - backend/.env
     volumes:
       # Mount ChromaDB storage to persist index between container restarts
-      - ./chroma_db:/app/chroma_db
+      - ./backend/chroma_db:/app/backend/chroma_db
       # Mount data directory for live updates
-      - ./data:/app/data
+      - ./backend/data:/app/backend/data
     restart: unless-stopped
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:8080/health" ]
