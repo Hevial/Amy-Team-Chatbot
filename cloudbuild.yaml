@@ -78,11 +78,12 @@ images:
   - '$_REGION-docker.pkg.dev/$PROJECT_ID/$_ARTIFACT_REGISTRY_REPO/$_SERVICE_NAME:latest'
 
 # ==============================================================================
-# Default variables (can be overridden in the Cloud Build Trigger UI)
+# Deployment settings. This file is the single source of truth: do not
+# override these values in the Cloud Build trigger.
 # ==============================================================================
 substitutions:
-  _ARTIFACT_REGISTRY_REPO: 'amnesia-repo'
-  _SERVICE_NAME: 'amy-chatbot'
+  _ARTIFACT_REGISTRY_REPO: 'amy-repo'
+  _SERVICE_NAME: 'amy-team-chatbot-git'
   _REGION: 'europe-west1'
 
 availableSecrets:
