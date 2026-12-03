@@ -16,10 +16,10 @@ from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from src import __version__
-from src.config import settings
-from src.engine import HybridRAGEngine, get_indexed_document_count
-from src.models import HealthResponse, QueryRequest, QueryResponse, SourceNode
+from app import __version__
+from app.config import settings
+from app.engine import HybridRAGEngine, get_indexed_document_count
+from app.models import HealthResponse, QueryRequest, QueryResponse, SourceNode
 
 logger = logging.getLogger(__name__)
 
