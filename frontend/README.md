@@ -29,6 +29,7 @@ npm run dev            # http://localhost:5173
 | `npm run lint`      | Run ESLint                                      |
 | `npm run typecheck` | Run the TypeScript compiler without emitting    |
 | `npm run format`    | Format the code with Prettier                   |
+| `npm run format:check` | Check formatting without writing (used in CI) |
 
 ## Structure
 
@@ -43,7 +44,7 @@ src/
 └── index.css            Tailwind setup and theme tokens (light/dark)
 ```
 
-The types in `src/lib/api.ts` mirror the backend Pydantic models in `src/models.py`. When you change one, update the other.
+The types in `src/lib/api.ts` mirror the backend Pydantic models in `backend/app/models.py`. When you change one, update the other.
 
 ## Adding shadcn/ui components
 
