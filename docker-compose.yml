@@ -19,7 +19,9 @@ services:
       - ./backend/data:/app/backend/data
     restart: unless-stopped
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:8080/health" ]
+      # The slim image has no curl, so use the Python interpreter it already ships with.
+      # urlopen raises on connection errors and HTTP errors, which marks the check as failed.
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=5)" ]
       interval: 30s
       timeout: 10s
       retries: 3
