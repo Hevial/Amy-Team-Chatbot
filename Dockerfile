@@ -78,5 +78,7 @@ ENV PORT=8080
 # Expose the port for Cloud Run / Docker Compose
 EXPOSE 8080
 
-# Start the FastAPI application via Uvicorn (serves API + React static files)
-CMD sh -c "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"
+# Start the FastAPI application via Uvicorn (serves API + React static files).
+# The shell only expands $PORT, then `exec` replaces it with Uvicorn, so Uvicorn runs as
+# PID 1 and receives SIGTERM from Docker and Cloud Run to shut down gracefully.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
