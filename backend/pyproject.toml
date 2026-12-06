@@ -1,8 +1,36 @@
+[project]
+name = "amy-backend"
+version = "1.0.0"
+description = "FastAPI and LlamaIndex RAG backend for the Amy Team Chatbot."
+requires-python = ">=3.14,<3.15"
+# Direct dependencies only, with the versions the app is tested with as lower bounds.
+# Exact versions of every package, direct and transitive, are pinned in uv.lock.
+dependencies = [
+    "chromadb>=1.5.9",
+    "fastapi>=0.165.2",
+    "google-genai>=2.34.0",
+    "llama-index-core>=0.14.26",
+    "llama-index-embeddings-google-genai>=0.7.0",
+    "llama-index-readers-file>=0.8.0",
+    "llama-index-vector-stores-chroma>=0.7.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0", # required by FastAPI's TestClient
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py314"
 extend-exclude = ["chroma_db"]

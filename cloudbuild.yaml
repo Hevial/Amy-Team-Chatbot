@@ -10,18 +10,18 @@ steps:
   # ==============================================================================
   # STEP 1: Generate ChromaDB Vector Database
   # ==============================================================================
-  - name: 'python:3.11-slim'
+  - name: 'ghcr.io/astral-sh/uv:0.13.13-python3.14-trixie-slim'
     id: 'generate-vectordb'
     # Run from backend/ so the index is written to backend/chroma_db, where the Dockerfile copies it from.
     dir: 'backend'
     entrypoint: 'bash'
     secretEnv: ['GOOGLE_API_KEY']
+    env: ['UV_PYTHON_DOWNLOADS=never', 'UV_NO_BUILD=1']
     args:
       - '-c'
       - |
-        pip install uv
-        uv pip install --system --no-cache-dir -r requirements.txt
-        python -m scripts.ingest
+        uv sync --locked --no-dev
+        uv run --no-sync python -m scripts.ingest
   
   # ==============================================================================
   # STEP 2: Build the unified container image using the multi-stage Dockerfile
