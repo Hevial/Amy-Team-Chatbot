@@ -26,6 +26,19 @@ dev = [
     "ruff>=0.17.6",
 ]
 
+[tool.uv]
+# Transitive dependencies of chromadb that this app never uses, left out to keep the
+# image small (about 200 MB uncompressed together). Re-check after upgrading chromadb:
+# the tests, the ingest step and a real query must still work.
+exclude-dependencies = [
+    # Only needed by Chroma's distributed server deployment; we use the embedded
+    # PersistentClient.
+    "kubernetes",
+    # Only needed by Chroma's built-in local embedding model; embeddings come from the
+    # Gemini API through LlamaIndex.
+    "onnxruntime",
+]
+
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
