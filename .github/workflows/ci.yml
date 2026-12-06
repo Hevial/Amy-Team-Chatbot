@@ -30,7 +30,10 @@ jobs:
       # uv is pinned to the same version used by the Dockerfile and Cloud Build. It
       # installs the Python version from backend/.python-version. The cache is keyed
       # on uv.lock, so it is reused until the dependencies change.
-      - uses: astral-sh/setup-uv@v10
+      #
+      # This third-party action is pinned to a commit SHA: unlike a tag, it cannot be
+      # moved to point at different code. setup-uv does not publish a major tag anyway.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
           working-directory: backend
