@@ -27,26 +27,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Python 3.11 matches the production image. The pip cache is keyed on the
-      # requirements files, so it is reused until they change. `working-directory` does
-      # not apply to `uses:` steps, so the path is given from the repository root.
-      - uses: actions/setup-python@v7
+      # uv is pinned to the same version used by the Dockerfile and Cloud Build. It
+      # installs the Python version from backend/.python-version. The cache is keyed
+      # on uv.lock, so it is reused until the dependencies change.
+      #
+      # This third-party action is pinned to a commit SHA: unlike a tag, it cannot be
+      # moved to point at different code. setup-uv does not publish a major tag anyway.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: backend/requirements*.txt
+          version: "0.13.13"
+          working-directory: backend
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          cache-python: true
 
+      # --locked fails if uv.lock is out of date with pyproject.toml.
       - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+        run: uv sync --locked
 
       - name: Lint
-        run: ruff check .
+        run: uv run ruff check .
 
       - name: Check formatting
-        run: ruff format --check .
+        run: uv run ruff format --check .
 
       - name: Test
-        run: pytest
+        run: uv run pytest
 
   frontend:
     name: Frontend

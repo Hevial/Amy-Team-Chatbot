@@ -36,7 +36,7 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 
 | Layer            | Technology                                                        |
 |------------------|-------------------------------------------------------------------|
-| Backend API      | FastAPI (Python 3.11+)                                            |
+| Backend API      | FastAPI (Python 3.14), dependencies managed with uv               |
 | Frontend         | React 19, Vite, Tailwind CSS, shadcn/ui                           |
 | LLM              | Google Gemini 3.5 Flash Lite (via `google-genai` SDK)             |
 | Embeddings       | Google `gemini-embedding-2`                                       |
@@ -50,7 +50,7 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 
 ### Prerequisites
 
-- **Python 3.11** (Highly recommended. Newer experimental versions like 3.13 or 3.14 will crash with `protobuf` C-extension errors during local development).
+- **[uv](https://docs.astral.sh/uv/)** (it installs Python 3.14, the version pinned in `backend/.python-version`, if you don't have it)
 - **Node.js 22** (for the frontend)
 - A Google AI Studio API Key — [get one here](https://aistudio.google.com/app/apikey)
 
@@ -61,14 +61,11 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 git clone https://github.com/Hevial/Amy-Team-Chatbot.git
 cd Amy-Team-Chatbot/backend
 
-# Create and activate a virtual environment
-python -m venv .venv
-source .venv/bin/activate        # Linux / macOS
-.venv\Scripts\Activate.ps1       # Windows (PowerShell)
-
-# Install dependencies
-pip install -r requirements.txt
+# Create .venv and install the exact versions pinned in uv.lock, dev tools included
+uv sync
 ```
+
+Prefix backend commands with `uv run` (for example `uv run pytest`) to run them in that environment, or activate `.venv` yourself. To add or upgrade a dependency, use `uv add <package>` or `uv lock --upgrade-package <package>`, and commit the updated `uv.lock`.
 
 ### 2. Configure Settings
 
@@ -85,7 +82,7 @@ Open `backend/.env` and set `GOOGLE_API_KEY` to the value you obtained from Goog
 The `backend/data/samples/` directory ships with sample rulebooks and patch notes. To generate embeddings and store them in ChromaDB, run from `backend/`:
 
 ```bash
-python -m scripts.ingest
+uv run python -m scripts.ingest
 ```
 
 ### 4. Start the Application
@@ -94,8 +91,8 @@ Start the backend and frontend in two separate terminal windows.
 
 **Terminal 1: FastAPI Backend**
 ```bash
-# From backend/, with the virtual environment active
-uvicorn app.main:app --reload --port 8080
+# From backend/
+uv run uvicorn app.main:app --reload --port 8080
 ```
 - API Docs: `http://localhost:8080/docs`
 
@@ -174,8 +171,9 @@ Amy-Team-Chatbot/
 │   ├── scripts/ingest.py      Document embedding and ingestion pipeline
 │   ├── tests/                 Pytest suite
 │   ├── chroma_db/             Local vector database (generated, not tracked)
-│   ├── pyproject.toml         Ruff and Pyright configuration
-│   └── requirements.txt       Backend dependencies
+│   ├── .python-version        Python version (3.14)
+│   ├── pyproject.toml         Dependencies and Ruff/Pyright configuration
+│   └── uv.lock                Exact versions of every dependency
 ├── frontend/                  React UI (Vite + Tailwind + shadcn/ui)
 ├── docs/                      Documentation assets
 ├── Dockerfile                 Single image: builds the frontend, serves it with FastAPI

@@ -16,45 +16,57 @@ RUN npm run build
 # ==============================================================================
 # Stage 2: Backend Builder (Python)
 # ==============================================================================
-FROM python:3.11-slim AS backend-builder
-WORKDIR /app
+FROM python:3.14-slim AS backend-builder
 
-# Install build dependencies required by ChromaDB and others
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    python3-dev \
-    && rm -rf /var/lib/apt/lists/*
+# uv is pinned to the same version in CI, here and in Cloud Build.
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /bin/uv
 
-# Install python dependencies into a local directory
-COPY backend/requirements.txt .
-RUN pip install uv && uv pip install --system --no-cache-dir --prefix=/install -r requirements.txt
+# Build the virtual environment at the same path it has in the runtime image:
+# a venv stores absolute paths, so it only works where it was created.
+WORKDIR /app/backend
+
+# Compile bytecode at build time (faster startup), copy files out of the uv cache
+# instead of hard-linking them, use the image's Python, and install wheels only:
+# every dependency ships prebuilt wheels, so no compiler is needed.
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_NO_BUILD=1
+
+# Install dependencies from the lockfile only. Copying these two files before the
+# source code keeps this layer cached until the dependencies change.
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --locked --no-dev
 
 
 # ==============================================================================
 # Stage 3: Final Runtime Image (Unified Container for Cloud Run)
 # ==============================================================================
-FROM python:3.11-slim
+FROM python:3.14-slim
 
 # The image mirrors the repository layout (/app/backend, /app/frontend/dist), so the
 # backend finds the React build at the same relative path as in local development.
 WORKDIR /app/backend
 
-# Copy the compiled python dependencies
-COPY --from=backend-builder /install /usr/local
+# Create a non-root user for security (Standard for GCP Cloud Run)
+RUN useradd -m -r appuser
+
+# Copy the virtual environment with all dependencies and put it first on PATH.
+# Dependencies and code stay owned by root, so the app can read but not modify them.
+# Changing their owner afterwards with chown -R would duplicate them in a new layer.
+COPY --from=backend-builder /app/backend/.venv ./.venv
+ENV PATH="/app/backend/.venv/bin:$PATH"
 
 # Copy backend application source code
 COPY backend/app/ ./app/
 COPY backend/data/ ./data/
 COPY backend/scripts/ ./scripts/
-COPY backend/chroma_db/ ./chroma_db/
+
+# ChromaDB opens its SQLite database for writing, so the app user owns it
+COPY --chown=appuser:appuser backend/chroma_db/ ./chroma_db/
 
 # Copy the compiled React static files
 COPY --from=frontend-builder /app/dist /app/frontend/dist
-
-# Create a non-root user for security (Standard for GCP Cloud Run)
-RUN useradd -m -r appuser && \
-    chown -R appuser:appuser /app && \
-    chmod -R 755 /app
 
 USER appuser
 
