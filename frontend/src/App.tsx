@@ -29,6 +29,9 @@ import {
   Brain,
 } from "lucide-react"
 import { AmyLogo } from "./components/AmyLogo"
+import { SpeakButton } from "./components/speak-button"
+import { useSpeech } from "./hooks/use-speech"
+import { getHealth } from "./lib/api"
 
 type ChatMessage = {
   id: string
@@ -36,6 +39,7 @@ type ChatMessage = {
   content: string
   isTyping?: boolean
   sources?: QueryResponse["sources"]
+  isError?: boolean
 }
 
 const SUGGESTIONS = [
@@ -61,6 +65,18 @@ export function App() {
   const [enableGoogleSearch, setEnableGoogleSearch] = React.useState(false)
   const [enableDeepSearch, setEnableDeepSearch] = React.useState(false)
   const messagesEndRef = React.useRef<HTMLDivElement>(null)
+  const [ttsEnabled, setTtsEnabled] = React.useState(false)
+  const speech = useSpeech()
+
+  React.useEffect(() => {
+    getHealth()
+      .then((health) => {
+        setTtsEnabled(health.tts_enabled)
+      })
+      .catch(() => {
+        // Ignore health check errors
+      })
+  }, [])
 
   React.useEffect(() => {
     if (theme === "dark") {
@@ -75,6 +91,7 @@ export function App() {
   }, [messages])
 
   const handleResetChat = () => {
+    speech.stop()
     setMessages([])
   }
 
@@ -131,6 +148,7 @@ export function App() {
               : "Failed to fetch response."
           last.content = `Error: ${message}`
           last.isTyping = false
+          last.isError = true
         }
         return newMessages
       })
@@ -282,6 +300,30 @@ export function App() {
                                         ))}
                                       </div>
                                     )}
+                                  {ttsEnabled &&
+                                    !message.isError &&
+                                    message.content && (
+                                      <div className="mt-2 flex items-center gap-2">
+                                        <SpeakButton
+                                          status={
+                                            message.id === speech.activeId
+                                              ? speech.status
+                                              : "idle"
+                                          }
+                                          onClick={() =>
+                                            speech.toggle(
+                                              message.id,
+                                              message.content
+                                            )
+                                          }
+                                        />
+                                        {speech.error?.id === message.id && (
+                                          <span className="text-xs text-destructive">
+                                            {speech.error.message}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
                                 </BubbleContent>
                               </Bubble>
                             )}
@@ -355,6 +397,19 @@ export function App() {
           </form>
           <div className="mt-3 text-center text-xs text-muted-foreground/75">
             Amy can make mistakes. Consider verifying critical information.
+            {ttsEnabled && (
+              <>
+                {" Voice by "}
+                <a
+                  href="https://elevenlabs.io"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  ElevenLabs
+                </a>
+              </>
+            )}
           </div>
         </div>
       </main>
