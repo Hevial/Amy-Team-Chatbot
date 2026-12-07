@@ -10,6 +10,21 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
+class TTSRequest(BaseModel):
+    """Payload for the text-to-speech endpoint."""
+
+    text: str = Field(
+        ...,
+        description=(
+            "The text to read aloud, usually an answer from /query. Markdown is stripped "
+            "before synthesis, and the cleaned text must fit the server's TTS_MAX_CHARS limit."
+        ),
+        examples=["**Group stage:** Bo3. **Playoffs:** Bo5, with a Bo5 grand final."],
+        min_length=1,
+        max_length=20_000,
+    )
+
+
 class QueryRequest(BaseModel):
     """Payload for the RAG query endpoint."""
 
@@ -70,3 +85,4 @@ class HealthResponse(BaseModel):
     google_search_enabled: bool = Field(
         ..., description="Whether Google Search Grounding is enabled globally."
     )
+    tts_enabled: bool = Field(..., description="Whether Text-to-speech is not available.")

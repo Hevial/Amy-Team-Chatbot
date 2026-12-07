@@ -12,19 +12,26 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.config import settings
 from app.engine import HybridRAGEngine, get_indexed_document_count
-from app.models import HealthResponse, QueryRequest, QueryResponse, SourceNode
+from app.models import HealthResponse, QueryRequest, QueryResponse, SourceNode, TTSRequest
+from app.tts import TextToSpeechService, TTSProviderError, TTSQuotaError
+
+logging.basicConfig(
+    level=settings.log_level.upper(),
+    format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+)
 
 logger = logging.getLogger(__name__)
 
 # Global reference to the query engine
 query_engine = None
+tts_service = None
 
 
 @asynccontextmanager
@@ -35,7 +42,10 @@ async def lifespan(app: FastAPI):
     This ensures the vector store is loaded into memory only once.
     """
     global query_engine
+    global tts_service
+
     logger.info("Initializing application lifespan...")
+
     try:
         query_engine = HybridRAGEngine()
         logger.info("Hybrid RAG Engine initialized successfully.")
@@ -44,10 +54,20 @@ async def lifespan(app: FastAPI):
         # We don't raise here to allow the API to start (e.g., for health checks)
         # but the /query endpoint will fail gracefully.
 
+    if settings.enable_tts:
+        try:
+            tts_service = TextToSpeechService()
+            logger.info("Text-to-speech initialized (model: %s).", settings.elevenlabs_model)
+        except Exception as e:  # noqa: BLE001
+            logger.error("Failed to initialize text-to-speech: %s", e)
+    else:
+        logger.info("Text-to-speech is disabled (ENABLE_TTS is not set).")
+
     yield
 
     logger.info("Application shutting down...")
     query_engine = None
+    tts_service = None
 
 
 # Initialize FastAPI app
@@ -93,7 +113,51 @@ async def health_check():
         llm_model=settings.llm_model,
         embedding_model=settings.embedding_model,
         google_search_enabled=settings.enable_google_search,
+        tts_enabled=tts_service is not None,
     )
+
+
+@app.post(
+    "/tts",
+    tags=["Voice"],
+    summary="Read text aloud with ElevenLabs",
+    response_class=Response,
+    responses={200: {"content": {"audio/mpeg": {}}}},
+)
+async def text_to_speech(request: TTSRequest):
+    """
+    Convert text to speech using ElevenLabs and return the audio as MP3.
+
+    Args:
+        request: TTSRequest containing the text to be converted.
+
+    Returns:
+        Response: The audio file as an MP3.
+    """
+    if tts_service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Text-to-speech is not available.",
+        )
+
+    try:
+        audio = await tts_service.synthesize(request.text)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e
+    except TTSQuotaError as e:
+        logger.warning("ElevenLabs quota or rate limit reached: %s", e.__cause__)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="The voice quota has been reached. Please try again later.",
+        ) from e
+    except TTSProviderError as e:
+        logger.exception("Text-to-speech failed.")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The voice service failed to generate the audio.",
+        ) from e
+
+    return Response(content=audio, media_type="audio/mpeg")
 
 
 @app.post(
