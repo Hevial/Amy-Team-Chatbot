@@ -1,0 +1,12 @@
+# Build context exclusions for Dockerfile.dev (the context is backend/).
+# Never copy secrets or the host's virtual environment and caches into the image.
+.env
+.env.*
+!.env.example
+.venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+# The vector index lives in a named volume (see docker-compose.dev.yml).
+chroma_db/

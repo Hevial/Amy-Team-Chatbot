@@ -50,7 +50,7 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 
 ### Prerequisites
 
-- **[uv](https://docs.astral.sh/uv/)** (it installs Python 3.14, the version pinned in `backend/.python-version`, if you don't have it)
+- **[uv](https://docs.astral.sh/uv/)** (it installs Python 3.14, the version pinned in `backend/.python-version`, if you don't have it), or **Docker** to run the backend in a container instead (see [Backend in Docker](#backend-in-docker))
 - **Node.js 22** (for the frontend)
 - A Google AI Studio API Key — [get one here](https://aistudio.google.com/app/apikey)
 
@@ -103,6 +103,28 @@ npm ci
 npm run dev
 ```
 - Web App: `http://localhost:5173` (or the port specified by Vite)
+- The Vite dev server proxies the API routes to `http://localhost:8080` (see `frontend/vite.config.ts`), so the app talks to a single origin, as in production.
+
+### Backend in Docker
+
+If Python can't run natively on your machine, run the backend in a container instead of steps 1, 3 and Terminal 1. It installs the dev tools too and reloads on every change. You still need `backend/.env` from step 2.
+
+```bash
+# From the repository root: build, start, and sync code changes into the container
+docker compose -f docker-compose.dev.yml watch
+
+# In another terminal, once: build the vector index (it is kept in a Docker volume)
+docker compose -f docker-compose.dev.yml exec backend python -m scripts.ingest
+
+# Tests, lint and formatting run inside the container
+docker compose -f docker-compose.dev.yml exec backend pytest
+docker compose -f docker-compose.dev.yml exec backend ruff check . --ignore EXE002
+docker compose -f docker-compose.dev.yml exec backend ruff format --check .
+```
+
+Then start the frontend as in Terminal 2. Change dependencies on the host (`uv add <package>` in `backend/`): the container rebuilds when `pyproject.toml` or `uv.lock` changes.
+
+> **Note:** On Windows, files copied into the container look executable, so `--ignore EXE002` skips that one check locally. CI still runs it against the file modes stored in git.
 
 ---
 
@@ -120,7 +142,7 @@ docker-compose up --build
 | Web App & API    | [http://localhost:8080](http://localhost:8080)   |
 | API Docs         | [http://localhost:8080/docs](http://localhost:8080/docs) |
 
-> **Note:** Docker copies the source code into the image at build time. For rapid iteration during development, running the backend and frontend natively (see Local Development above) is recommended.
+> **Note:** Docker copies the source code into the image at build time. For rapid iteration during development, use the setup in [Local Development](#local-development) instead.
 
 ---
 
@@ -172,13 +194,15 @@ Amy-Team-Chatbot/
 │   ├── tests/                 Pytest suite
 │   ├── chroma_db/             Local vector database (generated, not tracked)
 │   ├── .python-version        Python version (3.14)
+│   ├── Dockerfile.dev         Development image (dev tools, auto-reload)
 │   ├── pyproject.toml         Dependencies and Ruff/Pyright configuration
 │   └── uv.lock                Exact versions of every dependency
 ├── frontend/                  React UI (Vite + Tailwind + shadcn/ui)
 ├── docs/                      Documentation assets
 ├── Dockerfile                 Single image: builds the frontend, serves it with FastAPI
 ├── cloudbuild.yaml            Cloud Build pipeline (ingest, build, push, deploy)
-└── docker-compose.yml         Local container setup
+├── docker-compose.yml         Production-like local run of the full image
+└── docker-compose.dev.yml     Backend dev container with auto-reload
 ```
 
 ---

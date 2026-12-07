@@ -1,9 +1,9 @@
 name: CI
 
-# Run on every PR targeting main and on every push to main (i.e. after a merge).
+# Run on every PR, including stacked PRs that target another feature branch,
+# and on every push to main (i.e. after a merge).
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
