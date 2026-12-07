@@ -11,4 +11,12 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  server: {
+    // In development the API runs separately (see docker-compose.dev.yml). Proxying its
+    // routes keeps the app on a single origin, as in production where FastAPI serves both.
+    proxy: {
+      "/query": "http://localhost:8080",
+      "/health": "http://localhost:8080",
+    },
+  },
 })
