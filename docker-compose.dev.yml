@@ -1,0 +1,45 @@
+# Local development: the backend runs in a container with auto-reload, and the frontend
+# runs on the host with `npm run dev`, which proxies API calls to it (frontend/vite.config.ts).
+#
+#   docker compose -f docker-compose.dev.yml watch
+#
+# For a production-like run of the full image, use docker-compose.yml instead.
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "8080:8080"
+    env_file:
+      - backend/.env
+    volumes:
+      # The vector index lives in a named volume, so it survives restarts and rebuilds.
+      # Build it once with: docker compose -f docker-compose.dev.yml exec backend python -m scripts.ingest
+      - chroma_db:/app/backend/chroma_db
+      # Mirror the repository layout for the test that checks the frontend path.
+      # The frontend itself runs on the host.
+      - ./frontend/package.json:/app/frontend/package.json:ro
+    develop:
+      watch:
+        # Copy source changes into the running container; Uvicorn reloads on .py changes.
+        - action: sync
+          path: ./backend
+          target: /app/backend
+          ignore:
+            - .env
+            - .venv/
+            - chroma_db/
+            - "**/__pycache__/"
+            - .pytest_cache/
+            - .ruff_cache/
+            - pyproject.toml
+            - uv.lock
+        # Rebuild the image when dependencies change (for example after `uv add` on the host).
+        - action: rebuild
+          path: ./backend/pyproject.toml
+        - action: rebuild
+          path: ./backend/uv.lock
+
+volumes:
+  chroma_db:
