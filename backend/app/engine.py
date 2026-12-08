@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import chromadb
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -61,13 +62,17 @@ class LLMRateLimitError(Exception):
 
 @contextmanager
 def _map_gemini_errors() -> Generator[None]:
-    """Turn Gemini's "busy" and "rate limit" errors into our own exceptions.
+    """Turn Gemini's "busy", "rate limit" and network errors into our own exceptions.
 
     Any other Gemini error (a bad request, an invalid key, an unknown model) is a bug on
     our side, not a temporary state: it is raised unchanged.
     """
     try:
         yield
+    except httpx.TransportError as e:
+        # Timeouts, refused or dropped connections: Gemini is slow or unreachable.
+        logger.warning("Gemini could not be reached (%s).", type(e).__name__)
+        raise LLMBusyError("Gemini is slow or unreachable.") from e
     except genai_errors.APIError as e:
         if e.code == 429:
             logger.warning("Gemini returned %s (%s).", e.code, e.status)
@@ -76,6 +81,14 @@ def _map_gemini_errors() -> Generator[None]:
             logger.warning("Gemini returned %s (%s).", e.code, e.status)
             raise LLMBusyError("Gemini is temporarily unavailable.") from e
         raise
+
+
+def make_gemini_client() -> genai.Client:
+    """Create the Gemini client, with a timeout so a stuck call cannot hang forever."""
+    return genai.Client(
+        api_key=settings.google_api_key,
+        http_options=types.HttpOptions(timeout=settings.llm_timeout_seconds * 1000),  # in ms
+    )
 
 
 class HybridRAGEngine:
@@ -116,7 +129,7 @@ class HybridRAGEngine:
         self.retriever = self.index.as_retriever(similarity_top_k=settings.similarity_top_k)
 
         logger.info("Configuring Google GenAI Client...")
-        self.ai_client = genai.Client(api_key=settings.google_api_key)
+        self.ai_client = make_gemini_client()
 
     def query(
         self, question: str, enable_google_search: bool = False, top_k: int | None = None
@@ -137,7 +150,7 @@ class HybridRAGEngine:
             - A list of web search chunks used (if any).
 
         Raises:
-            LLMBusyError: Gemini is overloaded or temporarily down.
+            LLMBusyError: Gemini is overloaded, unreachable or did not answer in time.
             LLMRateLimitError: Gemini's rate limit or quota was reached.
         """
         # 1. Retrieve internal documents

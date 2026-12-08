@@ -1,3 +1,7 @@
+import asyncio
+import threading
+
+import httpx
 import pytest
 from elevenlabs.core.api_error import ApiError
 from fastapi.testclient import TestClient
@@ -103,6 +107,45 @@ def test_query_provider_errors_are_not_logged_as_crashes(fake_engine, caplog, er
         client.post("/query", json={"question": "What comes first?"})
     assert all(r.exc_info is None for r in caplog.records)
     assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
+
+
+class SlowQueryEngine:
+    """A query engine that blocks like a real Gemini call, until the test releases it."""
+
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def query(self, question, enable_google_search=False, top_k=None):
+        self.started.set()
+        # Bounded wait: if the server is blocked, the test fails instead of hanging.
+        self.release.wait(timeout=2)
+        return "Bans come first.", [], []
+
+
+@pytest.mark.asyncio
+async def test_a_slow_query_does_not_block_other_requests(monkeypatch):
+    """While one question waits for Gemini, the server keeps answering other requests."""
+    engine = SlowQueryEngine()
+    monkeypatch.setattr(main_module, "query_engine", engine)
+    monkeypatch.setattr(main_module, "get_indexed_document_count", lambda: 1)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
+        query = asyncio.create_task(
+            async_client.post("/query", json={"question": "What comes first?"})
+        )
+        assert await asyncio.to_thread(engine.started.wait, 2)
+
+        health = await async_client.get("/health")
+        assert health.status_code == 200
+        assert not query.done(), "/health had to wait for the question to finish"
+
+        engine.release.set()
+        response = await query
+
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Bans come first."
 
 
 def test_frontend_dist_dir_points_at_frontend():

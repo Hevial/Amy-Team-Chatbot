@@ -1,15 +1,21 @@
 """
-Tests for the Gemini error mapping in HybridRAGEngine.
+Tests for the Gemini error mapping and timeout in HybridRAGEngine.
 
 The engine is built without __init__ (no ChromaDB, no API key): the retriever and the
 Gemini client are replaced by fakes, so each test decides which call fails and how.
 """
 
+import socket
+import threading
+import time
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from google.genai import errors as genai_errors
 
+import app.engine as engine_module
+from app.config import settings
 from app.engine import HybridRAGEngine, LLMBusyError, LLMRateLimitError
 
 
@@ -92,6 +98,25 @@ def test_gemini_failures_are_mapped_to_llm_errors(step, code, status, expected):
 
 @BOTH_STEPS
 @pytest.mark.parametrize(
+    "error",
+    [
+        # What the google-genai SDK raises when Gemini does not answer in time,
+        # or cannot be reached at all.
+        pytest.param(httpx.ReadTimeout("timed out"), id="read-timeout"),
+        pytest.param(httpx.ConnectTimeout("timed out"), id="connect-timeout"),
+        pytest.param(httpx.ConnectError("connection refused"), id="connection-refused"),
+        pytest.param(httpx.RemoteProtocolError("connection closed"), id="connection-dropped"),
+    ],
+)
+def test_network_failures_are_reported_as_busy(step, error):
+    engine = fail_at(step, error)
+    with pytest.raises(LLMBusyError) as excinfo:
+        engine.query("What is the ban phase?")
+    assert excinfo.value.__cause__ is error
+
+
+@BOTH_STEPS
+@pytest.mark.parametrize(
     ("code", "status"),
     [
         # Our mistakes, not Gemini being busy: retrying will not help, so they must
@@ -137,3 +162,65 @@ def test_gemini_failure_is_logged_in_one_short_line(caplog, code, status):
     assert status in warnings[0].getMessage()
     assert warnings[0].exc_info is None
     assert "secret body" not in caplog.text
+
+
+def test_network_failure_is_logged_in_one_short_line(caplog):
+    engine = make_engine(generation_error=httpx.ReadTimeout("secret detail"))
+    with caplog.at_level("WARNING"), pytest.raises(LLMBusyError):
+        engine.query("What is the ban phase?")
+
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "ReadTimeout" in warnings[0].getMessage()
+    assert warnings[0].exc_info is None
+
+
+# ---- Timeout ----
+
+# The timeout under test, and how long the fake Gemini server keeps a connection open
+# before dropping it: much longer, so a client without a timeout waits the whole time
+# and fails the test instead of hanging it.
+TIMEOUT_SECONDS = 1
+SERVER_HOLD_SECONDS = 10
+
+
+@pytest.fixture
+def silent_gemini(monkeypatch):
+    """Point the Gemini client at a local server that accepts requests and never answers."""
+    server = socket.create_server(("127.0.0.1", 0))
+    server.settimeout(0.1)  # so the loop below can notice when to stop
+    stop = threading.Event()
+    deadline = time.monotonic() + SERVER_HOLD_SECONDS
+
+    def accept_and_hold():
+        connections = []
+        while not stop.is_set() and time.monotonic() < deadline:
+            try:
+                connections.append(server.accept()[0])
+            except TimeoutError:
+                continue
+        for connection in connections:
+            connection.close()
+        server.close()
+
+    thread = threading.Thread(target=accept_and_hold)
+    thread.start()
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{server.getsockname()[1]}")
+    monkeypatch.setattr(settings, "google_api_key", "fake-key")
+    yield
+    stop.set()
+    thread.join()
+
+
+def test_gemini_call_gives_up_after_the_timeout(silent_gemini, monkeypatch):
+    """A Gemini that never answers must not hold the request (and its thread) forever."""
+    monkeypatch.setattr(settings, "llm_timeout_seconds", TIMEOUT_SECONDS)
+    engine = make_engine()
+    engine.ai_client = engine_module.make_gemini_client()
+
+    start = time.monotonic()
+    with pytest.raises(LLMBusyError):
+        engine.query("What is the ban phase?")
+    elapsed = time.monotonic() - start
+
+    assert TIMEOUT_SECONDS <= elapsed < TIMEOUT_SECONDS + 3
