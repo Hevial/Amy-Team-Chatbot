@@ -6,11 +6,14 @@ retrieval (ChromaDB + LlamaIndex) with live web search grounding (Google GenAI).
 """
 
 import logging
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import chromadb
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 from llama_index.core import VectorStoreIndex
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
@@ -43,6 +46,36 @@ about tournament rules, game mechanics, patch notes, and team strategy.
 4. **Be precise and direct.** Esports professionals need quick, clear answers.
 5. **Language:** Always respond in the same language as the user's question.
 """
+
+# Gemini status codes that mean "down or overloaded for now": retrying soon should work.
+BUSY_STATUS_CODES = {500, 502, 503, 504}
+
+
+class LLMBusyError(Exception):
+    """Gemini is overloaded or temporarily down: retrying soon should work."""
+
+
+class LLMRateLimitError(Exception):
+    """Gemini refused the request: too many requests, or the quota is used up."""
+
+
+@contextmanager
+def _map_gemini_errors() -> Generator[None]:
+    """Turn Gemini's "busy" and "rate limit" errors into our own exceptions.
+
+    Any other Gemini error (a bad request, an invalid key, an unknown model) is a bug on
+    our side, not a temporary state: it is raised unchanged.
+    """
+    try:
+        yield
+    except genai_errors.APIError as e:
+        if e.code == 429:
+            logger.warning("Gemini returned %s (%s).", e.code, e.status)
+            raise LLMRateLimitError("Gemini rate limit or quota reached.") from e
+        if e.code in BUSY_STATUS_CODES:
+            logger.warning("Gemini returned %s (%s).", e.code, e.status)
+            raise LLMBusyError("Gemini is temporarily unavailable.") from e
+        raise
 
 
 class HybridRAGEngine:
@@ -102,6 +135,10 @@ class HybridRAGEngine:
             - The text response from the LLM.
             - A list of internal document chunks used.
             - A list of web search chunks used (if any).
+
+        Raises:
+            LLMBusyError: Gemini is overloaded or temporarily down.
+            LLMRateLimitError: Gemini's rate limit or quota was reached.
         """
         # 1. Retrieve internal documents
         if top_k is not None and top_k != settings.similarity_top_k:
@@ -109,7 +146,9 @@ class HybridRAGEngine:
         else:
             retriever = self.retriever
 
-        nodes = retriever.retrieve(question)
+        # Retrieval embeds the question with Gemini, so it can fail like the answer call.
+        with _map_gemini_errors():
+            nodes = retriever.retrieve(question)
 
         context_str = ""
         for i, n in enumerate(nodes):
@@ -138,9 +177,10 @@ class HybridRAGEngine:
         )
 
         # 3. Call the model
-        response = self.ai_client.models.generate_content(
-            model=settings.llm_model, contents=prompt, config=config
-        )
+        with _map_gemini_errors():
+            response = self.ai_client.models.generate_content(
+                model=settings.llm_model, contents=prompt, config=config
+            )
 
         # 4. Extract citations and web sources if Google Search was used
         web_sources = []

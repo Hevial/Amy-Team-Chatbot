@@ -37,7 +37,6 @@ service_account.json
 *.swp
 *.swo
 *~
-test_engine.py
 
 # ----- ChromaDB Persistent Storage (runtime generated) -----
 chroma_db/

@@ -18,7 +18,12 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.config import settings
-from app.engine import HybridRAGEngine, get_indexed_document_count
+from app.engine import (
+    HybridRAGEngine,
+    LLMBusyError,
+    LLMRateLimitError,
+    get_indexed_document_count,
+)
 from app.models import HealthResponse, QueryRequest, QueryResponse, SourceNode, TTSRequest
 from app.tts import TextToSpeechService, TTSBusyError, TTSProviderError, TTSQuotaError
 
@@ -243,14 +248,19 @@ async def query_assistant(request: QueryRequest):
             query_time_ms=elapsed_ms,
         )
 
+    except LLMBusyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Amy is very busy right now. Please try again in a moment.",
+            headers={"Retry-After": "10"},
+        ) from e
+    except LLMRateLimitError as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Amy has received too many questions. Please try again later.",
+        ) from e
     except Exception as e:
         logger.exception("Error processing query for question: '%s'", request.question)
-        err_msg = str(e)
-        if "429" in err_msg or "RESOURCE_EXHAUSTED" in err_msg:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Rate limit or quota exceeded with the AI provider.",
-            ) from e
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while generating the response.",
