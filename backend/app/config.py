@@ -29,8 +29,8 @@ class Settings(BaseSettings):
         tts_max_concurrency (int): Maximum number of ElevenLabs calls at once. Match the
             plan's limit (2 on the free plan); extra requests wait for a free slot.
         llm_model (str): Primary LLM identifier, loaded from LLM_MODEL.
-        llm_timeout_seconds (int): How long to wait for Gemini to answer before giving up
-            and telling the user to try again.
+        llm_timeout_seconds (int): How long to wait for Gemini to generate the answer
+            before giving up and telling the user to try again.
         embedding_model (str): Primary embedding model identifier, loaded from EMBEDDING_MODEL.
         enable_google_search (bool): Toggle to enable or disable native Google Search grounding.
         google_cloud_project (str | None): Google Cloud Project ID for deployment.

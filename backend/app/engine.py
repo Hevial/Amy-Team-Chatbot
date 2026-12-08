@@ -51,6 +51,10 @@ about tournament rules, game mechanics, patch notes, and team strategy.
 # Gemini status codes that mean "down or overloaded for now": retrying soon should work.
 BUSY_STATUS_CODES = {500, 502, 503, 504}
 
+# Embedding one question takes well under a second: if Gemini has not answered in 10 s,
+# waiting longer will not help. The answer itself uses settings.llm_timeout_seconds.
+EMBEDDING_TIMEOUT_SECONDS = 10
+
 
 class LLMBusyError(Exception):
     """Gemini is overloaded or temporarily down: retrying soon should work."""
@@ -83,11 +87,26 @@ def _map_gemini_errors() -> Generator[None]:
         raise
 
 
+def _gemini_http_options(timeout_seconds: int) -> types.HttpOptions:
+    """HTTP options for a Gemini client, with a timeout so a stuck call cannot hang forever."""
+    return types.HttpOptions(timeout=timeout_seconds * 1000)  # the SDK expects milliseconds
+
+
 def make_gemini_client() -> genai.Client:
-    """Create the Gemini client, with a timeout so a stuck call cannot hang forever."""
+    """Create the Gemini client that generates the answers."""
     return genai.Client(
         api_key=settings.google_api_key,
-        http_options=types.HttpOptions(timeout=settings.llm_timeout_seconds * 1000),  # in ms
+        http_options=_gemini_http_options(settings.llm_timeout_seconds),
+    )
+
+
+def make_embed_model() -> GoogleGenAIEmbedding:
+    """Create the Gemini embedding model that turns the question into a vector."""
+    return GoogleGenAIEmbedding(
+        model_name=settings.embedding_model,
+        api_key=settings.google_api_key,
+        # LlamaIndex's own `timeout` field never reaches the client: pass it here.
+        http_options=_gemini_http_options(EMBEDDING_TIMEOUT_SECONDS),
     )
 
 
@@ -117,9 +136,7 @@ class HybridRAGEngine:
             logger.warning("ChromaDB collection is empty. Please run the ingest script.")
 
         logger.info("Configuring embedding model: Google GenAI (%s)", settings.embedding_model)
-        self.embed_model = GoogleGenAIEmbedding(
-            model_name=settings.embedding_model, api_key=settings.google_api_key
-        )
+        self.embed_model = make_embed_model()
 
         self.vector_store = ChromaVectorStore(chroma_collection=self.collection)
         self.index = VectorStoreIndex.from_vector_store(

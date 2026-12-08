@@ -119,7 +119,8 @@ class SlowQueryEngine:
     def query(self, question, enable_google_search=False, top_k=None):
         self.started.set()
         # Bounded wait: if the server is blocked, the test fails instead of hanging.
-        self.release.wait(timeout=2)
+        # Generous, so a slow CI machine cannot finish the query before /health returns.
+        self.release.wait(timeout=10)
         return "Bans come first.", [], []
 
 

@@ -212,7 +212,7 @@ def silent_gemini(monkeypatch):
     thread.join()
 
 
-def test_gemini_call_gives_up_after_the_timeout(silent_gemini, monkeypatch):
+def test_answer_call_gives_up_after_the_timeout(silent_gemini, monkeypatch):
     """A Gemini that never answers must not hold the request (and its thread) forever."""
     monkeypatch.setattr(settings, "llm_timeout_seconds", TIMEOUT_SECONDS)
     engine = make_engine()
@@ -221,6 +221,21 @@ def test_gemini_call_gives_up_after_the_timeout(silent_gemini, monkeypatch):
     start = time.monotonic()
     with pytest.raises(LLMBusyError):
         engine.query("What is the ban phase?")
+    elapsed = time.monotonic() - start
+
+    assert TIMEOUT_SECONDS <= elapsed < TIMEOUT_SECONDS + 3
+
+
+def test_question_embedding_gives_up_after_its_own_timeout(silent_gemini, monkeypatch):
+    """The embedding call, made before every answer, needs a timeout too: a short one,
+    independent of the (longer) timeout for the answer."""
+    monkeypatch.setattr(engine_module, "EMBEDDING_TIMEOUT_SECONDS", TIMEOUT_SECONDS)
+    monkeypatch.setattr(settings, "llm_timeout_seconds", 60)
+    embed_model = engine_module.make_embed_model()
+
+    start = time.monotonic()
+    with pytest.raises(httpx.TimeoutException):
+        embed_model.get_query_embedding("What is the ban phase?")
     elapsed = time.monotonic() - start
 
     assert TIMEOUT_SECONDS <= elapsed < TIMEOUT_SECONDS + 3
