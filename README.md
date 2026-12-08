@@ -28,6 +28,7 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 - **Source Citations** — Every answer includes exact references to the source files, making it easy to verify information.
 - **Web & Deep Search Grounding** — Integrated UI toggles for live Google Search grounding and Deep Search (`top_k=15`) for extensive research.
 - **Esports-Tuned System Prompt** — The assistant is configured to behave as a professional esports coach: precise, direct, and scoped exclusively to the gaming domain.
+- **Read Aloud** — Any answer can be played as speech with ElevenLabs text-to-speech. Markdown is stripped before synthesis, and repeated answers are served from an in-memory cache. Optional: the button appears only when the backend has it enabled.
 - **Premium User Interface** — A modern, highly polished React frontend built with Tailwind CSS, shadcn/ui, and fluid micro-interactions designed to flagship standards.
 
 ---
@@ -43,6 +44,7 @@ Built with **FastAPI**, **LlamaIndex**, **React (Vite)**, and **Google Gemini**.
 | Web Grounding    | Native Google Search Grounding (`types.GoogleSearch`)             |
 | Vector Database  | ChromaDB (persistent local storage)                               |
 | Orchestration    | LlamaIndex                                                        |
+| Text-to-Speech   | ElevenLabs (optional, via the `elevenlabs` SDK)                   |
 
 ---
 
@@ -76,6 +78,8 @@ cp .env.example .env
 ```
 
 Open `backend/.env` and set `GOOGLE_API_KEY` to the value you obtained from Google AI Studio.
+
+Read aloud is optional. To turn it on, also set `ENABLE_TTS=true` and `ELEVENLABS_API_KEY` ([create a key here](https://elevenlabs.io/app/settings/api-keys)). Without them the app works the same and hides the button. The voice, model and length limit can be changed too: see `backend/.env.example`.
 
 ### 3. Ingest Documents
 
@@ -166,7 +170,7 @@ This ensures Cloud Run only needs to manage and scale **one container** per inst
 - A Google Cloud project with billing enabled.
 - The Cloud Build, Cloud Run, Artifact Registry and Secret Manager APIs enabled.
 - The service account that runs the builds needs these roles: Artifact Registry Writer, Cloud Run Admin, Service Account User and Secret Manager Secret Accessor.
-- The Cloud Run service's runtime service account needs Secret Manager Secret Accessor on the `google_api_key` secret, which is mounted as `GOOGLE_API_KEY`.
+- The Cloud Run service's runtime service account needs Secret Manager Secret Accessor on the `google_api_key` and `elevenlabs_api_key` secrets, mounted as `GOOGLE_API_KEY` and `ELEVENLABS_API_KEY`.
 
 ### CI/CD Deployment
 
@@ -174,7 +178,7 @@ This project uses `cloudbuild.yaml` to define a Continuous Deployment pipeline d
 
 1. Open `cloudbuild.yaml` and set the `substitutions` block at the bottom to your Artifact Registry repository name, Cloud Run service name and region.
 2. Create a Docker repository in Artifact Registry, with the name and region you set in step 1.
-3. Store your Google AI Studio API key in **Secret Manager** as `google_api_key`.
+3. Store your Google AI Studio API key in **Secret Manager** as `google_api_key`, and your ElevenLabs API key as `elevenlabs_api_key`. `cloudbuild.yaml` turns read aloud on and mounts both secrets, so the deploy fails if either is missing. To deploy without voice, remove `ENABLE_TTS=true` and the `ELEVENLABS_API_KEY` mapping from it.
 4. In the GCP Console, go to **Cloud Run** -> **Create Service**, select **Continuously deploy from a repository**, connect your GitHub repo, and choose **Cloud Build (cloudbuild.yaml)** as the build type.
 5. Remove the substitution variables the console adds to the generated trigger: `cloudbuild.yaml` is the single source of truth for them.
 
@@ -191,7 +195,8 @@ Amy-Team-Chatbot/
 │   │   ├── config.py          Pydantic settings
 │   │   ├── engine.py          Hybrid RAG engine (ChromaDB + Google Search)
 │   │   ├── main.py            FastAPI application
-│   │   └── models.py          Pydantic schemas
+│   │   ├── models.py          Pydantic schemas
+│   │   └── tts.py             ElevenLabs text-to-speech service
 │   ├── data/samples/          Demo source documents (Valorant rules, patch notes)
 │   ├── scripts/ingest.py      Document embedding and ingestion pipeline
 │   ├── tests/                 Pytest suite

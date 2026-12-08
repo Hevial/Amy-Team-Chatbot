@@ -17,6 +17,7 @@ export default defineConfig({
     proxy: {
       "/query": "http://localhost:8080",
       "/health": "http://localhost:8080",
+      "/tts": "http://localhost:8080",
     },
   },
 })
