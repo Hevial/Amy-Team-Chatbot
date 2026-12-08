@@ -3,6 +3,7 @@ from elevenlabs.core.api_error import ApiError
 from fastapi.testclient import TestClient
 
 import app.main as main_module
+from app.engine import LLMBusyError, LLMRateLimitError
 from app.main import FRONTEND_DIST_DIR, app
 from app.tts import TTSBusyError, TTSProviderError, TTSQuotaError
 
@@ -26,6 +27,82 @@ def test_query_without_engine():
     response = client.post("/query", json={"question": "Test question", "top_k": 3})
     assert response.status_code == 503
     assert "Query engine is not initialized" in response.json()["detail"]
+
+
+class FakeQueryEngine:
+    """Stands in for HybridRAGEngine: returns a fixed answer or fails."""
+
+    def __init__(self, error=None):
+        self.error = error
+
+    def query(self, question, enable_google_search=False, top_k=None):
+        if self.error:
+            raise self.error
+        internal = [{"text": "Bans happen before picks.", "file_name": "rules.md", "score": 0.9}]
+        web = [{"title": "Patch notes", "url": "https://example.com/patch"}]
+        return "Bans come first.", internal, web
+
+
+@pytest.fixture
+def fake_engine(monkeypatch):
+    """Install a working fake query engine in the app and return it."""
+    fake = FakeQueryEngine()
+    monkeypatch.setattr(main_module, "query_engine", fake)
+    return fake
+
+
+def test_query_returns_the_answer_and_its_sources(fake_engine):
+    response = client.post("/query", json={"question": "What comes first?"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["answer"] == "Bans come first."
+    assert [s["source_type"] for s in data["sources"]] == ["document", "web"]
+    assert data["sources"][0]["file_name"] == "rules.md"
+    assert data["sources"][1]["url"] == "https://example.com/patch"
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "says"),
+    [
+        # Gemini overloaded: not the user's fault, retrying soon should work.
+        pytest.param(LLMBusyError("internal detail"), 503, "busy", id="busy"),
+        # Rate limit or quota: retrying right away won't help.
+        pytest.param(LLMRateLimitError("internal detail"), 429, "too many", id="rate-limit"),
+        pytest.param(RuntimeError("internal detail"), 500, "error", id="unexpected"),
+    ],
+)
+def test_query_errors_explain_the_cause_without_internal_details(
+    fake_engine, error, expected_status, says
+):
+    fake_engine.error = error
+    response = client.post("/query", json={"question": "What comes first?"})
+    assert response.status_code == expected_status
+    detail = response.json()["detail"].lower()
+    assert says in detail
+    assert "internal detail" not in detail
+
+
+def test_query_busy_says_when_to_retry(fake_engine):
+    fake_engine.error = LLMBusyError("internal detail")
+    response = client.post("/query", json={"question": "What comes first?"})
+    assert int(response.headers["retry-after"]) > 0
+
+
+def test_query_provider_error_text_is_not_mistaken_for_a_rate_limit(fake_engine):
+    """Only a real rate-limit error gives 429, not any error whose text contains '429'."""
+    fake_engine.error = RuntimeError("Document 429 RESOURCE_EXHAUSTED could not be parsed")
+    response = client.post("/query", json={"question": "What comes first?"})
+    assert response.status_code == 500
+
+
+@pytest.mark.parametrize("error_class", [LLMBusyError, LLMRateLimitError])
+def test_query_provider_errors_are_not_logged_as_crashes(fake_engine, caplog, error_class):
+    """Gemini being busy is expected: the engine already logged one line, no traceback here."""
+    fake_engine.error = error_class("Gemini is busy.")
+    with caplog.at_level("INFO"):
+        client.post("/query", json={"question": "What comes first?"})
+    assert all(r.exc_info is None for r in caplog.records)
+    assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL")]
 
 
 def test_frontend_dist_dir_points_at_frontend():
