@@ -116,15 +116,18 @@ docker compose -f docker-compose.dev.yml watch
 # In another terminal, once: build the vector index (it is kept in a Docker volume)
 docker compose -f docker-compose.dev.yml exec backend python -m scripts.ingest
 
-# Tests, lint and formatting run inside the container
+# Tests run inside the container
 docker compose -f docker-compose.dev.yml exec backend pytest
-docker compose -f docker-compose.dev.yml exec backend ruff check . --ignore EXE002
-docker compose -f docker-compose.dev.yml exec backend ruff format --check .
 ```
 
 Then start the frontend as in Terminal 2. Change dependencies on the host (`uv add <package>` in `backend/`): the container rebuilds when `pyproject.toml` or `uv.lock` changes.
 
-> **Note:** On Windows, files copied into the container look executable, so `--ignore EXE002` skips that one check locally. CI still runs it against the file modes stored in git.
+Ruff is a standalone program, so lint and format on the host, from `backend/`. Code changes flow one way, from your machine into the container, so commands that rewrite files must not run inside it:
+
+```bash
+uv run ruff check --fix .
+uv run ruff format .
+```
 
 ---
 

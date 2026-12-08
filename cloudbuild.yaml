@@ -47,9 +47,9 @@ steps:
       - '--allow-unauthenticated'
       # Give the instance extra CPU while it starts, to shorten cold starts.
       - '--cpu-boost'
-      - '--set-env-vars=ENABLE_GOOGLE_SEARCH=true'
-      # Read the Gemini API key from Secret Manager at runtime.
-      - '--update-secrets=GOOGLE_API_KEY=google_api_key:latest'
+      - '--set-env-vars=ENABLE_GOOGLE_SEARCH=true,ENABLE_TTS=true'
+      # Read the API keys from Secret Manager at runtime.
+      - '--update-secrets=GOOGLE_API_KEY=google_api_key:latest,ELEVENLABS_API_KEY=elevenlabs_api_key:latest'
 
 # Deployment settings. This file is the single source of truth: do not
 # override these values in the Cloud Build trigger.
