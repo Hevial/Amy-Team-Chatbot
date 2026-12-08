@@ -1,9 +1,10 @@
 import pytest
+from elevenlabs.core.api_error import ApiError
 from fastapi.testclient import TestClient
 
 import app.main as main_module
 from app.main import FRONTEND_DIST_DIR, app
-from app.tts import TTSProviderError, TTSQuotaError
+from app.tts import TTSBusyError, TTSProviderError, TTSQuotaError
 
 client = TestClient(app)
 
@@ -121,21 +122,48 @@ def test_tts_reports_text_problems_to_the_user(fake_tts):
 
 
 @pytest.mark.parametrize(
-    ("error", "expected_status"),
+    ("error", "expected_status", "says", "does_not_say"),
     [
-        pytest.param(TTSQuotaError("internal detail"), 429, id="quota"),
-        pytest.param(TTSProviderError("internal detail"), 502, id="provider"),
+        # Out of credits: retrying soon won't help.
+        pytest.param(TTSQuotaError("internal detail"), 429, "quota", "busy", id="quota"),
+        # Busy, not out of credits: the user can retry in a moment.
+        pytest.param(TTSBusyError("internal detail"), 503, "busy", "quota", id="busy"),
+        pytest.param(TTSProviderError("internal detail"), 502, "failed", "quota", id="provider"),
     ],
 )
-def test_tts_errors_hide_internal_details(fake_tts, error, expected_status):
-    """Provider details go to the logs, not to the user."""
+def test_tts_errors_explain_the_cause_without_internal_details(
+    fake_tts, error, expected_status, says, does_not_say
+):
+    """The user learns what happened; provider details go to the logs only."""
     fake_tts.error = error
     response = client.post("/tts", json={"text": "Hello"})
     assert response.status_code == expected_status
     assert response.headers["content-type"].startswith("application/json")
-    detail = response.json()["detail"]
-    assert detail
+    detail = response.json()["detail"].lower()
+    assert says in detail
+    assert does_not_say not in detail
     assert "internal detail" not in detail
+
+
+def test_tts_busy_says_when_to_retry(fake_tts):
+    fake_tts.error = TTSBusyError("internal detail")
+    response = client.post("/tts", json={"text": "Hello"})
+    assert int(response.headers["retry-after"]) > 0
+
+
+@pytest.mark.parametrize("error_class", [TTSBusyError, TTSQuotaError])
+def test_tts_rate_limit_log_has_no_response_headers(fake_tts, caplog, error_class):
+    """The provider error behind ours carries every response header: keep it out of the log."""
+    error = error_class("ElevenLabs is busy.")
+    error.__cause__ = ApiError(
+        status_code=429,
+        headers={"x-trace-id": "trace-123"},
+        body={"detail": {"code": "concurrent_limit_exceeded"}},
+    )
+    fake_tts.error = error
+    with caplog.at_level("WARNING"):
+        client.post("/tts", json={"text": "Hello"})
+    assert "trace-123" not in caplog.text
 
 
 def test_tts_unexpected_error_returns_500_without_details(fake_tts):

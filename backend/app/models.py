@@ -85,4 +85,7 @@ class HealthResponse(BaseModel):
     google_search_enabled: bool = Field(
         ..., description="Whether Google Search Grounding is enabled globally."
     )
-    tts_enabled: bool = Field(..., description="Whether Text-to-speech is not available.")
+    tts_enabled: bool = Field(
+        ...,
+        description="Whether text-to-speech is available (ENABLE_TTS is set and an ElevenLabs key is configured).",
+    )

@@ -5,6 +5,7 @@ Turns an answer into MP3 audio. This module knows nothing about HTTP: it raises 
 own exceptions, and the API layer (app/main.py) maps them to status codes.
 """
 
+import asyncio
 import hashlib
 import logging
 import re
@@ -29,11 +30,35 @@ class TTSUnavailableError(Exception):
 
 
 class TTSQuotaError(Exception):
-    """The ElevenLabs credit quota or rate limit was reached."""
+    """The ElevenLabs credit quota was reached."""
+
+
+class TTSBusyError(Exception):
+    """ElevenLabs is busy (too many requests at once): retrying soon should work."""
 
 
 class TTSProviderError(Exception):
     """ElevenLabs failed to generate the audio."""
+
+
+def _error_code(body: object) -> str | None:
+    """Return the ElevenLabs error code if present, else None."""
+    if not isinstance(body, dict):
+        return None
+
+    detail = body.get("detail")
+    if not isinstance(detail, dict):
+        return None
+
+    code = detail.get("code")
+    if isinstance(code, str):
+        return code
+
+    status = detail.get("status")
+    if isinstance(status, str):
+        return status
+
+    return None
 
 
 def clean_text_for_speech(text: str) -> str:
@@ -77,41 +102,32 @@ class TextToSpeechService:
             raise TTSUnavailableError("Text-to-speech is disabled or the API key is missing.")
         self.client = AsyncElevenLabs(api_key=settings.elevenlabs_api_key, timeout=30)
         self._cache: OrderedDict[str, bytes] = OrderedDict()
+        self._semaphore = asyncio.Semaphore(settings.tts_max_concurrency)
+        self._in_flight: dict[str, asyncio.Task[bytes]] = {}
 
-    async def synthesize(self, text: str) -> bytes:
-        """Return the MP3 audio for the given text."""
+    async def _generate(self, key: str, cleaned_text: str) -> bytes:
+        """Call ElevenLabs once for this text, and cache the audio."""
 
-        # clean the text and build the cache key
-        cleaned_text = clean_text_for_speech(text)
-        if len(cleaned_text) > settings.tts_max_chars:
-            raise ValueError(f"Text exceeds maximum length of {settings.tts_max_chars} characters.")
-
-        if len(cleaned_text) == 0:
-            raise ValueError("Text is empty after cleaning.")
-
-        key = hashlib.sha256(
-            f"{settings.elevenlabs_voice_id}:{settings.elevenlabs_model}:{cleaned_text}".encode()
-        ).hexdigest()
-
-        # return the cached audio if present
-        if key in self._cache:
-            logger.debug("Returning cached audio for key: %s", key)
-            self._cache.move_to_end(key)  # mark as recently used
-            return self._cache[key]
-
-        # call ElevenLabs, map its errors, store the result in the cache
         try:
-            chunks = []
-            async for chunk in self.client.text_to_speech.convert(
-                voice_id=settings.elevenlabs_voice_id,
-                text=cleaned_text,
-                model_id=settings.elevenlabs_model,
-                output_format=OUTPUT_FORMAT,
-            ):
-                chunks.append(chunk)
+            chunks: list[bytes] = []
+            async with self._semaphore:
+                async for chunk in self.client.text_to_speech.convert(
+                    voice_id=settings.elevenlabs_voice_id,
+                    text=cleaned_text,
+                    model_id=settings.elevenlabs_model,
+                    output_format=OUTPUT_FORMAT,
+                ):
+                    chunks.append(chunk)
         except ApiError as e:
-            if e.status_code == 429 or "quota_exceeded" in str(e.body):
-                raise TTSQuotaError("ElevenLabs quota or rate limit reached.") from e
+            code = _error_code(e.body)
+
+            logger.warning("ElevenLabs returned %s (%s).", e.status_code, code)
+            if code == "quota_exceeded":
+                raise TTSQuotaError("ElevenLabs quota reached.") from e
+            if e.status_code == 429:
+                raise TTSBusyError(
+                    "ElevenLabs is busy and cannot handle the request right now."
+                ) from e
             if e.status_code == 402:
                 raise TTSProviderError(
                     "The configured voice requires a paid ElevenLabs plan."
@@ -122,17 +138,54 @@ class TextToSpeechService:
 
         audio_bytes = b"".join(chunks)
 
-        if len(audio_bytes) == 0:
+        if not audio_bytes:
             raise TTSProviderError("ElevenLabs returned empty audio.")
 
         logger.info("Generated speech for %d characters.", len(cleaned_text))
-        self._cache[key] = audio_bytes
 
-        # Keep the cache size within the limit
+        self._cache[key] = audio_bytes
         if len(self._cache) > CACHE_SIZE:
-            # Remove the oldest item
-            self._cache.popitem(last=False)
+            self._cache.popitem(last=False)  # drop the least recently used
 
         logger.debug("Cached audio for key: %s", key)
 
         return audio_bytes
+
+    def _forget(self, key: str, task: asyncio.Task[bytes]) -> None:
+        """Drop a finished generation from the in-flight requests."""
+
+        self._in_flight.pop(key, None)
+        # If every waiter left, nobody read the task's error: mark it as read, or
+        # asyncio logs "Task exception was never retrieved".
+        if not task.cancelled():
+            task.exception()
+
+    async def synthesize(self, text: str) -> bytes:
+        """Return the MP3 audio for the given text."""
+
+        # Clean the text and build the cache key
+        cleaned_text = clean_text_for_speech(text)
+        if len(cleaned_text) > settings.tts_max_chars:
+            raise ValueError(f"Text exceeds maximum length of {settings.tts_max_chars} characters.")
+
+        if not cleaned_text:
+            raise ValueError("Text is empty after cleaning.")
+
+        key = hashlib.sha256(
+            f"{settings.elevenlabs_voice_id}:{settings.elevenlabs_model}:{cleaned_text}".encode()
+        ).hexdigest()
+
+        # Return the cached audio if present
+        if key in self._cache:
+            logger.debug("Returning cached audio for key: %s", key)
+            self._cache.move_to_end(key)  # mark as recently used
+            return self._cache[key]
+
+        # No await between the lookup and the insert: two requests can't both start a task.
+        task = self._in_flight.get(key)
+        if task is None:
+            task = asyncio.create_task(self._generate(key, cleaned_text))
+            self._in_flight[key] = task
+            task.add_done_callback(lambda t: self._forget(key, t))
+
+        return await asyncio.shield(task)

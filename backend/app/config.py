@@ -26,6 +26,8 @@ class Settings(BaseSettings):
             text-to-speech request, to cap the credits a single request can spend.
         enable_tts (bool): Toggle to enable or disable text-to-speech. Off by default,
             so the app runs without an ElevenLabs key.
+        tts_max_concurrency (int): Maximum number of ElevenLabs calls at once. Match the
+            plan's limit (2 on the free plan); extra requests wait for a free slot.
         llm_model (str): Primary LLM identifier, loaded from LLM_MODEL.
         embedding_model (str): Primary embedding model identifier, loaded from EMBEDDING_MODEL.
         enable_google_search (bool): Toggle to enable or disable native Google Search grounding.
@@ -59,6 +61,7 @@ class Settings(BaseSettings):
     elevenlabs_model: str = Field(default="eleven_v4_turbo", alias="ELEVENLABS_MODEL")
     tts_max_chars: int = Field(default=3000, alias="TTS_MAX_CHARS")
     enable_tts: bool = Field(default=False, alias="ENABLE_TTS")
+    tts_max_concurrency: int = Field(ge=1, default=2, alias="TTS_MAX_CONCURRENCY")
 
     # ---- Models & Capabilities ----
     llm_model: str = Field(default="gemini-3.5-flash-lite", alias="LLM_MODEL")

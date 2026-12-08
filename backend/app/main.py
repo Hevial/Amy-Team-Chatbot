@@ -20,7 +20,7 @@ from app import __version__
 from app.config import settings
 from app.engine import HybridRAGEngine, get_indexed_document_count
 from app.models import HealthResponse, QueryRequest, QueryResponse, SourceNode, TTSRequest
-from app.tts import TextToSpeechService, TTSProviderError, TTSQuotaError
+from app.tts import TextToSpeechService, TTSBusyError, TTSProviderError, TTSQuotaError
 
 logging.basicConfig(
     level=settings.log_level.upper(),
@@ -145,10 +145,15 @@ async def text_to_speech(request: TTSRequest):
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e
     except TTSQuotaError as e:
-        logger.warning("ElevenLabs quota or rate limit reached: %s", e.__cause__)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="The voice quota has been reached. Please try again later.",
+        ) from e
+    except TTSBusyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The voice service is busy. Please try again in a moment.",
+            headers={"Retry-After": "5"},
         ) from e
     except TTSProviderError as e:
         logger.exception("Text-to-speech failed.")
