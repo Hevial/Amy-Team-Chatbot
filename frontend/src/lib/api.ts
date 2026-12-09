@@ -18,13 +18,6 @@ export interface SourceNode {
   metadata?: Record<string, unknown>
 }
 
-export interface QueryResponse {
-  answer: string
-  sources: SourceNode[]
-  llm_model: string
-  query_time_ms: number
-}
-
 export interface HealthResponse {
   status: string
   google_search_enabled: boolean
@@ -66,22 +59,6 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
     // The body was not JSON: keep the fallback message.
   }
   throw new Error(detail)
-}
-
-export async function askQuestion(
-  request: QueryRequest
-): Promise<QueryResponse> {
-  const response = await fetch(`${API_BASE_URL}/query`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(request),
-  })
-
-  await ensureOk(response, "Failed to get an answer from the backend.")
-
-  return await response.json()
 }
 
 const CUT_OFF_DETAIL = "The answer was cut off. Please try again."

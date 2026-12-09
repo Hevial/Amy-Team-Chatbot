@@ -40,7 +40,7 @@ function MessageScrollerViewport({
     <MessageScrollerPrimitive.Viewport
       data-slot="message-scroller-viewport"
       className={cn(
-        "size-full min-h-0 min-w-0 scroll-fade-b scrollbar-none overflow-y-auto overscroll-contain contain-content [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
+        "size-full min-h-0 min-w-0 scroll-fade scrollbar-none overflow-y-auto overscroll-contain contain-content outline-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
         className
       )}
       {...props}
@@ -71,7 +71,10 @@ function MessageScrollerItem({
       data-slot="message-scroller-item"
       scrollAnchor={scrollAnchor}
       className={cn(
-        "min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem] [content-visibility:auto]",
+        // content-visibility clips painting to the item's box: the clip margin
+        // leaves room for focus rings on controls at its edges. A plain length,
+        // because Chrome rejects calc() in overflow-clip-margin.
+        "min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem] [content-visibility:auto] [overflow-clip-margin:0.5rem]",
         className
       )}
       {...props}

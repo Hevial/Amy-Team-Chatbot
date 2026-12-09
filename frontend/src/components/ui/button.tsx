@@ -18,6 +18,11 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
+        // Over scrolling content (e.g. the page header): stays readable on top
+        // of it, fully round. Disabled, the surface stays solid and only the icon
+        // dims.
+        floating:
+          "rounded-full border-border bg-background/80 shadow-sm backdrop-blur-md hover:bg-muted hover:text-foreground disabled:text-muted-foreground disabled:opacity-100",
       },
       size: {
         default:
@@ -32,6 +37,7 @@ const buttonVariants = cva(
         "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-7",
         "icon-lg": "size-9",
+        "icon-xl": "size-10",
       },
     },
     defaultVariants: {
