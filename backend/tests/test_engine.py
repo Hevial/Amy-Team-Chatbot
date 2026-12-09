@@ -207,22 +207,6 @@ def test_prompt_says_when_no_documents_were_found():
     assert "(None available)" in engine.ai_client.models.requests[0]["contents"]
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        pytest.param("Bans first [1].", [1], id="one"),
-        pytest.param("Bans first [2][1].", [1, 2], id="side-by-side"),
-        pytest.param("Bans first [1, 3].", [1, 3], id="grouped"),
-        pytest.param("Bans [2]. Picks [2].", [2], id="repeated"),
-        pytest.param("Bans first [9] and [0].", [], id="numbers-never-provided"),
-        pytest.param("Bans first.", [], id="no-citations"),
-        pytest.param("Use slot [ 1 ] or [a].", [], id="not-citations"),
-    ],
-)
-def test_cited_numbers(text, expected):
-    assert engine_module.cited_numbers(text, valid=[1, 2, 3]) == expected
-
-
 def test_query_returns_only_the_cited_documents():
     engine = make_engine(
         nodes=[chunk("rules.md", "Bans first."), chunk("patch.md", "Timers changed.")],

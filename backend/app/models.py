@@ -16,8 +16,9 @@ class TTSRequest(BaseModel):
     text: str = Field(
         ...,
         description=(
-            "The text to read aloud, usually an answer from /query. Markdown is stripped "
-            "before synthesis, and the cleaned text must fit the server's TTS_MAX_CHARS limit."
+            "The text to read aloud, usually an answer from /query. Markdown and [n] "
+            "citations are stripped before synthesis, and the cleaned text must fit the "
+            "server's TTS_MAX_CHARS limit."
         ),
         examples=["**Group stage:** Bo3. **Playoffs:** Bo5, with a Bo5 grand final."],
         min_length=1,

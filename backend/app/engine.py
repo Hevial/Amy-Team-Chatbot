@@ -6,8 +6,7 @@ retrieval (ChromaDB + LlamaIndex) with live web search grounding (Google GenAI).
 """
 
 import logging
-import re
-from collections.abc import Collection, Generator, Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -21,6 +20,7 @@ from llama_index.core import VectorStoreIndex
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 from llama_index.vector_stores.chroma import ChromaVectorStore
 
+from app.citations import cited_numbers
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -51,9 +51,6 @@ about tournament rules, game mechanics, patch notes, and team strategy.
 4. **Be precise and direct.** Esports professionals need quick, clear answers.
 5. **Language:** Always respond in the same language as the user's question.
 """
-
-# A citation in the answer: "[1]", or "[1, 3]" when the model groups several documents.
-CITATION_PATTERN = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
 # Gemini status codes that mean "down or overloaded for now": retrying soon should work.
 BUSY_STATUS_CODES = {500, 502, 503, 504}
@@ -115,20 +112,6 @@ def make_embed_model() -> GoogleGenAIEmbedding:
         # LlamaIndex's own `timeout` field never reaches the client: pass it here.
         http_options=_gemini_http_options(EMBEDDING_TIMEOUT_SECONDS),
     )
-
-
-def cited_numbers(text: str, valid: Collection[int]) -> list[int]:
-    """The document numbers the answer cites as [n], sorted, ignoring numbers not in `valid`.
-
-    The model sometimes cites a number that was never provided (a "[9]" with 5 documents):
-    it points at nothing, so it is dropped.
-    """
-    found = {
-        int(number)
-        for match in CITATION_PATTERN.finditer(text)
-        for number in match.group(1).split(",")
-    }
-    return sorted(found & set(valid))
 
 
 def number_documents(nodes: list[Any]) -> list[dict[str, Any]]:
