@@ -49,8 +49,14 @@ class FakeAnswer:
         self.pieces = pieces
         self.error = error
         self.closed = False
+        # Kept here, so the iterator outlives whoever reads it: only an explicit close(),
+        # not Python freeing it, can set `closed`.
+        self._iterator = self._read()
 
     def __iter__(self):
+        return self._iterator
+
+    def _read(self):
         try:
             yield from self.pieces
             if self.error:
