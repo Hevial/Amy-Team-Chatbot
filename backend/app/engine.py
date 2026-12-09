@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import chromadb
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -50,6 +51,10 @@ about tournament rules, game mechanics, patch notes, and team strategy.
 # Gemini status codes that mean "down or overloaded for now": retrying soon should work.
 BUSY_STATUS_CODES = {500, 502, 503, 504}
 
+# Embedding one question takes well under a second: if Gemini has not answered in 10 s,
+# waiting longer will not help. The answer itself uses settings.llm_timeout_seconds.
+EMBEDDING_TIMEOUT_SECONDS = 10
+
 
 class LLMBusyError(Exception):
     """Gemini is overloaded or temporarily down: retrying soon should work."""
@@ -61,13 +66,17 @@ class LLMRateLimitError(Exception):
 
 @contextmanager
 def _map_gemini_errors() -> Generator[None]:
-    """Turn Gemini's "busy" and "rate limit" errors into our own exceptions.
+    """Turn Gemini's "busy", "rate limit" and network errors into our own exceptions.
 
     Any other Gemini error (a bad request, an invalid key, an unknown model) is a bug on
     our side, not a temporary state: it is raised unchanged.
     """
     try:
         yield
+    except httpx.TransportError as e:
+        # Timeouts, refused or dropped connections: Gemini is slow or unreachable.
+        logger.warning("Gemini could not be reached (%s).", type(e).__name__)
+        raise LLMBusyError("Gemini is slow or unreachable.") from e
     except genai_errors.APIError as e:
         if e.code == 429:
             logger.warning("Gemini returned %s (%s).", e.code, e.status)
@@ -76,6 +85,29 @@ def _map_gemini_errors() -> Generator[None]:
             logger.warning("Gemini returned %s (%s).", e.code, e.status)
             raise LLMBusyError("Gemini is temporarily unavailable.") from e
         raise
+
+
+def _gemini_http_options(timeout_seconds: int) -> types.HttpOptions:
+    """HTTP options for a Gemini client, with a timeout so a stuck call cannot hang forever."""
+    return types.HttpOptions(timeout=timeout_seconds * 1000)  # the SDK expects milliseconds
+
+
+def make_gemini_client() -> genai.Client:
+    """Create the Gemini client that generates the answers."""
+    return genai.Client(
+        api_key=settings.google_api_key,
+        http_options=_gemini_http_options(settings.llm_timeout_seconds),
+    )
+
+
+def make_embed_model() -> GoogleGenAIEmbedding:
+    """Create the Gemini embedding model that turns the question into a vector."""
+    return GoogleGenAIEmbedding(
+        model_name=settings.embedding_model,
+        api_key=settings.google_api_key,
+        # LlamaIndex's own `timeout` field never reaches the client: pass it here.
+        http_options=_gemini_http_options(EMBEDDING_TIMEOUT_SECONDS),
+    )
 
 
 class HybridRAGEngine:
@@ -104,9 +136,7 @@ class HybridRAGEngine:
             logger.warning("ChromaDB collection is empty. Please run the ingest script.")
 
         logger.info("Configuring embedding model: Google GenAI (%s)", settings.embedding_model)
-        self.embed_model = GoogleGenAIEmbedding(
-            model_name=settings.embedding_model, api_key=settings.google_api_key
-        )
+        self.embed_model = make_embed_model()
 
         self.vector_store = ChromaVectorStore(chroma_collection=self.collection)
         self.index = VectorStoreIndex.from_vector_store(
@@ -116,7 +146,7 @@ class HybridRAGEngine:
         self.retriever = self.index.as_retriever(similarity_top_k=settings.similarity_top_k)
 
         logger.info("Configuring Google GenAI Client...")
-        self.ai_client = genai.Client(api_key=settings.google_api_key)
+        self.ai_client = make_gemini_client()
 
     def query(
         self, question: str, enable_google_search: bool = False, top_k: int | None = None
@@ -137,7 +167,7 @@ class HybridRAGEngine:
             - A list of web search chunks used (if any).
 
         Raises:
-            LLMBusyError: Gemini is overloaded or temporarily down.
+            LLMBusyError: Gemini is overloaded, unreachable or did not answer in time.
             LLMRateLimitError: Gemini's rate limit or quota was reached.
         """
         # 1. Retrieve internal documents

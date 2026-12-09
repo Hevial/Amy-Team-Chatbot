@@ -32,3 +32,16 @@ def test_tts_max_concurrency_must_allow_at_least_one_call(monkeypatch, value):
     monkeypatch.setenv("TTS_MAX_CONCURRENCY", value)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_llm_timeout_defaults_to_one_minute(monkeypatch):
+    monkeypatch.delenv("LLM_TIMEOUT_SECONDS", raising=False)
+    assert Settings(_env_file=None).llm_timeout_seconds == 60
+
+
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_llm_timeout_must_be_at_least_one_second(monkeypatch, value):
+    """A zero timeout would make every Gemini call fail at once: refuse it at startup."""
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

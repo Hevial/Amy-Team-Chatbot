@@ -176,9 +176,12 @@ async def text_to_speech(request: TTSRequest):
     tags=["RAG"],
     summary="Query the Assistant Coach",
 )
-async def query_assistant(request: QueryRequest):
+def query_assistant(request: QueryRequest):
     """
     Ask a question to the Amy Assistant Coach.
+
+    A plain `def`, not `async def`: the engine makes blocking calls to Gemini, so FastAPI
+    runs this endpoint in a worker thread and the server keeps answering other requests.
 
     The engine retrieves relevant context from the team's documents and
     generates a precise, cited answer using Google Gemini.
