@@ -49,6 +49,10 @@ class SourceNode(BaseModel):
     """Represents a retrieved document chunk or web search result used to generate the answer."""
 
     source_type: str = Field(..., description="Type of source: 'document' or 'web'.")
+    id: int | None = Field(
+        default=None,
+        description="The number the answer uses to cite this document, as [n] (documents only).",
+    )
     text: str = Field(..., description="The text content or snippet of the retrieved chunk.")
     file_name: str | None = Field(default=None, description="The source file name (if document).")
     url: str | None = Field(default=None, description="The source URL (if web search).")
@@ -60,15 +64,54 @@ class SourceNode(BaseModel):
 class QueryResponse(BaseModel):
     """Response payload containing the LLM answer and source citations."""
 
-    answer: str = Field(..., description="The generated answer from the LLM.")
+    answer: str = Field(
+        ..., description="The generated answer, citing documents as [n] (see SourceNode.id)."
+    )
     sources: list[SourceNode] = Field(
         default_factory=list,
-        description="List of document chunks and web results used as context.",
+        description="The documents the answer cites, then the web results used (if any).",
     )
     llm_model: str | None = Field(default=None, description="The LLM model used for generation.")
     query_time_ms: float = Field(
         ..., description="Time taken to process the query in milliseconds."
     )
+
+
+# ---- /query/stream events ----
+# Each one is sent as a Server-Sent Event: "event: <name>" and "data: <the model as JSON>".
+
+
+class StreamSourcesEvent(BaseModel):
+    """First event ("sources"): the numbered documents the answer can cite."""
+
+    sources: list[SourceNode]
+
+
+class StreamDeltaEvent(BaseModel):
+    """A piece of the answer ("delta"): append it to the text received so far."""
+
+    text: str
+
+
+class StreamDoneEvent(BaseModel):
+    """Last event ("done"): the answer is complete."""
+
+    cited_ids: list[int] = Field(
+        ..., description="The ids of the documents the answer cites, from the sources event."
+    )
+    web_sources: list[SourceNode] = Field(
+        default_factory=list, description="The web results used (if any)."
+    )
+    llm_model: str | None = Field(default=None, description="The LLM model used for generation.")
+    query_time_ms: float = Field(
+        ..., description="Time taken to produce the whole answer, in milliseconds."
+    )
+
+
+class StreamErrorEvent(BaseModel):
+    """Last event ("error") when the answer fails halfway: the text so far is incomplete."""
+
+    detail: str
 
 
 class HealthResponse(BaseModel):
