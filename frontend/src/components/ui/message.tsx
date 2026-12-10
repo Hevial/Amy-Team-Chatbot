@@ -69,12 +69,21 @@ function MessageHeader({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function MessageFooter({ className, ...props }: React.ComponentProps<"div">) {
+function MessageFooter({
+  className,
+  reveal = "always",
+  ...props
+}: React.ComponentProps<"div"> & {
+  /** "hover": shown while the message is hovered or focused, always on touch screens. */
+  reveal?: "always" | "hover"
+}) {
   return (
     <div
       data-slot="message-footer"
+      data-reveal={reveal}
       className={cn(
         "flex max-w-full min-w-0 items-center px-3 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0 group-data-[align=end]/message:justify-end",
+        "data-[reveal=hover]:opacity-0 data-[reveal=hover]:transition-opacity group-focus-within/message:data-[reveal=hover]:opacity-100 group-hover/message:data-[reveal=hover]:opacity-100 pointer-coarse:data-[reveal=hover]:opacity-100",
         className
       )}
       {...props}
