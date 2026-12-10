@@ -1,9 +1,12 @@
 import * as React from "react"
 
-import { streamQuestion, type SourceNode } from "@/lib/api"
+import { streamQuestion, type Exchange, type SourceNode } from "@/lib/api"
 
 /** Deep Search reads more documents before answering. */
 const DEEP_SEARCH_TOP_K = 15
+
+/** How much of the conversation goes with each question (the backend's limit). */
+const MAX_HISTORY_EXCHANGES = 5
 
 export type UserMessage = {
   id: string
@@ -45,6 +48,26 @@ let lastId = 0
 function newId() {
   lastId += 1
   return String(lastId)
+}
+
+/**
+ * The latest questions with their answers, oldest first. An answer that failed,
+ * or that was stopped before any text, is left out together with its question.
+ */
+export function recentExchanges(messages: ChatMessage[]): Exchange[] {
+  const exchanges: Exchange[] = []
+  let question = ""
+  for (const message of messages) {
+    if (message.role === "user") {
+      question = message.text
+    } else if (
+      (message.status === "done" || message.status === "stopped") &&
+      message.text.trim()
+    ) {
+      exchanges.push({ question, answer: message.text })
+    }
+  }
+  return exchanges.slice(-MAX_HISTORY_EXCHANGES)
 }
 
 /**
@@ -98,6 +121,8 @@ export function useChat() {
             question: text,
             top_k: deepSearch ? DEEP_SEARCH_TOP_K : undefined,
             enable_google_search: webSearch,
+            // `messages` is still the conversation before this question.
+            history: recentExchanges(messages),
           },
           {
             onSources: (sources) => update(() => ({ sources })),
@@ -135,7 +160,7 @@ export function useChat() {
         }
       }
     },
-    []
+    [messages]
   )
 
   /** Stop the answer being written; the text so far stays. */
