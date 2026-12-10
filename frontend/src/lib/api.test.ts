@@ -94,6 +94,8 @@ describe("streamQuestion", () => {
   it("reports an answer cut off when the connection drops", async () => {
     const { answer, calls, stream } = await ask()
     stream.write(sse("delta", { text: "Half" }))
+    // A drop discards whatever has not been read yet: let the text arrive first.
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
     stream.drop()
     await answer
 
