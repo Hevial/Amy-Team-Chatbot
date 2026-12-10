@@ -6,7 +6,7 @@ retrieval (ChromaDB + LlamaIndex) with live web search grounding (Google GenAI).
 """
 
 import logging
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -20,8 +20,9 @@ from llama_index.core import VectorStoreIndex
 from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 from llama_index.vector_stores.chroma import ChromaVectorStore
 
-from app.citations import cited_numbers
+from app.citations import cited_numbers, strip_citations
 from app.config import settings
+from app.models import Exchange
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +50,19 @@ about tournament rules, game mechanics, patch notes, and team strategy.
    documents. If the information is not available and you have access to Google Search,
    use it to find the answer on the live web.
 4. **Be precise and direct.** Esports professionals need quick, clear answers.
-5. **Language:** Always respond in the same language as the user's question.
+5. **Language:** Always respond in the same language as the user's current question.
+6. **Conversation:** The earlier messages are the conversation so far. Use them to
+   understand what the current question refers to; if it is about something new, answer it
+   on its own. Take the facts from the documents in the last message, and always cite them
+   as in rule 2, even if your earlier answers show no citations.
 """
+
+# Rule 2 again, added after the documents, at the very end of the prompt: in a long
+# conversation Gemini sometimes imitates its past answers, which show no citations.
+CITATION_REMINDER = (
+    "Remember to cite the documents you use with their numbers, like [1], right after each "
+    "sentence that uses them."
+)
 
 # Gemini status codes that mean "down or overloaded for now": retrying soon should work.
 BUSY_STATUS_CODES = {500, 502, 503, 504}
@@ -58,6 +70,12 @@ BUSY_STATUS_CODES = {500, 502, 503, 504}
 # Embedding one question takes well under a second: if Gemini has not answered in 10 s,
 # waiting longer will not help. The answer itself uses settings.llm_timeout_seconds.
 EMBEDDING_TIMEOUT_SECONDS = 10
+
+# How much of the conversation Gemini gets with each question. What goes over is left out,
+# never refused: a long conversation must not turn into an error. The length limit is for
+# each past question and each past answer (Amy's longest answers are about 4000 characters).
+MAX_HISTORY_EXCHANGES = 5
+MAX_HISTORY_TEXT_CHARS = 8000
 
 
 class LLMBusyError(Exception):
@@ -148,7 +166,31 @@ def build_prompt(question: str, documents: list[dict[str, Any]]) -> str:
         f"[{d['number']}] (File: {d['file_name']})\n" + "\n\n".join(d["chunks"]) + "\n\n"
         for d in documents
     )
-    return f"User Question: {question}\n\nInternal Knowledge Base:\n{context}"
+    return f"User Question: {question}\n\nInternal Knowledge Base:\n{context}{CITATION_REMINDER}"
+
+
+def build_contents(history: Sequence[Exchange], prompt: str) -> list[types.Content]:
+    """The messages for Gemini: the latest past exchanges, then the prompt.
+
+    Past answers lose their citations, because the document numbers restart at each
+    question: an old [1] could now point at another file. Exchanges left without a question
+    or an answer are skipped, because Gemini rejects empty messages.
+    """
+    past = [
+        (
+            exchange.question.strip()[:MAX_HISTORY_TEXT_CHARS],
+            strip_citations(exchange.answer.strip()[:MAX_HISTORY_TEXT_CHARS]).strip(),
+        )
+        for exchange in history
+    ]
+    usable = [(question, answer) for question, answer in past if question and answer]
+
+    contents = []
+    for question, answer in usable[-MAX_HISTORY_EXCHANGES:]:
+        contents.append(types.UserContent(question))
+        contents.append(types.ModelContent(answer))
+    contents.append(types.UserContent(prompt))
+    return contents
 
 
 class AnswerStream:
@@ -248,7 +290,11 @@ class HybridRAGEngine:
         self.ai_client = make_gemini_client()
 
     def stream(
-        self, question: str, enable_google_search: bool = False, top_k: int | None = None
+        self,
+        question: str,
+        enable_google_search: bool = False,
+        top_k: int | None = None,
+        history: Sequence[Exchange] = (),
     ) -> AnswerStream:
         """
         Start answering a question: find the documents, then start Gemini's answer.
@@ -261,6 +307,8 @@ class HybridRAGEngine:
             enable_google_search: Whether to enable Google Search Grounding for this query.
                 Already resolved by the caller — this engine does not check settings.
             top_k: Optional override for the number of internal chunks to retrieve.
+            history: The conversation so far, oldest first. Gemini gets the latest
+                exchanges; the document search uses only the question.
 
         Returns:
             The answer, to iterate for its text.
@@ -280,7 +328,7 @@ class HybridRAGEngine:
             nodes = retriever.retrieve(question)
 
         documents = number_documents(nodes)
-        prompt = build_prompt(question, documents)
+        contents = build_contents(history, build_prompt(question, documents))
 
         # 2. Configure Google GenAI call
         tools = []
@@ -294,12 +342,15 @@ class HybridRAGEngine:
         )
 
         logger.info(
-            "Generating content with model: %s (Google Search: %s)", settings.llm_model, bool(tools)
+            "Generating content with model: %s (Google Search: %s, past exchanges: %d)",
+            settings.llm_model,
+            bool(tools),
+            len(contents) // 2,
         )
 
         # 3. Start the answer. The request is sent on the first read, so read one piece now.
         chunks = self.ai_client.models.generate_content_stream(
-            model=settings.llm_model, contents=prompt, config=config
+            model=settings.llm_model, contents=contents, config=config
         )
         with _map_gemini_errors():
             first_chunk = next(chunks, None)
@@ -308,7 +359,11 @@ class HybridRAGEngine:
         return AnswerStream(sources, first_chunk, chunks)
 
     def query(
-        self, question: str, enable_google_search: bool = False, top_k: int | None = None
+        self,
+        question: str,
+        enable_google_search: bool = False,
+        top_k: int | None = None,
+        history: Sequence[Exchange] = (),
     ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
         """
         Answer a question in one go: the same as `stream`, read to the end.
@@ -323,7 +378,7 @@ class HybridRAGEngine:
             LLMBusyError: Gemini is overloaded, unreachable or did not answer in time.
             LLMRateLimitError: Gemini's rate limit or quota was reached.
         """
-        answer = self.stream(question, enable_google_search, top_k)
+        answer = self.stream(question, enable_google_search, top_k, history)
         text = "".join(answer)
         return text, answer.cited_sources(), answer.web_sources
 

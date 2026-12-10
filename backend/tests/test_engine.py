@@ -17,6 +17,7 @@ from google.genai import errors as genai_errors
 import app.engine as engine_module
 from app.config import settings
 from app.engine import HybridRAGEngine, LLMBusyError, LLMRateLimitError
+from app.models import Exchange
 
 
 def gemini_error(code: int, status: str, message: str = "provider detail"):
@@ -46,8 +47,10 @@ class FakeRetriever:
     def __init__(self, error=None, nodes=None):
         self.error = error
         self.nodes = nodes or []
+        self.questions = []
 
     def retrieve(self, question):
+        self.questions.append(question)
         if self.error:
             raise self.error
         return self.nodes
@@ -90,6 +93,12 @@ def fail_at(step: str, error) -> HybridRAGEngine:
     if step == "retrieval":
         return make_engine(retrieval_error=error)
     return make_engine(generation_error=error)
+
+
+def sent_turns(engine) -> list[tuple[str, str]]:
+    """The turns sent to Gemini, as (role, text)."""
+    contents = engine.ai_client.models.requests[0]["contents"]
+    return [(turn.role, turn.parts[0].text) for turn in contents]
 
 
 BOTH_STEPS = pytest.mark.parametrize("step", ["retrieval", "generation"])
@@ -195,7 +204,7 @@ def test_chunks_of_the_same_file_share_one_number():
     # The best chunk is what the user sees; the prompt gets all of them.
     assert answer.sources[0]["text"] == "Bans first."
     assert answer.sources[0]["score"] == 0.9
-    prompt = engine.ai_client.models.requests[0]["contents"]
+    [(_, prompt)] = sent_turns(engine)
     assert prompt.count("[1] (File: rules.md)") == 1
     assert "[2] (File: patch.md)" in prompt
     assert prompt.index("Bans first.") < prompt.index("Picks second.") < prompt.index("[2]")
@@ -204,7 +213,17 @@ def test_chunks_of_the_same_file_share_one_number():
 def test_prompt_says_when_no_documents_were_found():
     engine = make_engine()
     engine.stream("What comes first?")
-    assert "(None available)" in engine.ai_client.models.requests[0]["contents"]
+    [(_, prompt)] = sent_turns(engine)
+    assert "(None available)" in prompt
+    assert "cite" not in prompt
+
+
+def test_prompt_ends_by_asking_for_citations():
+    """Past answers show no citations, and Gemini sometimes copies them: ask again, last."""
+    engine = make_engine(nodes=[chunk("rules.md", "Bans first.")])
+    engine.stream("What comes first?", history=exchanges(("Q1", "A1")))
+    *_, (_, prompt) = sent_turns(engine)
+    assert prompt.splitlines()[-1].startswith("Remember to cite")
 
 
 def test_query_returns_only_the_cited_documents():
@@ -215,6 +234,92 @@ def test_query_returns_only_the_cited_documents():
     answer, documents, _ = engine.query("What changed?")
     assert answer == "Timers changed [2]."
     assert [(d["number"], d["file_name"]) for d in documents] == [(2, "patch.md")]
+
+
+# ---- Conversation history ----
+
+
+def exchanges(*pairs: tuple[str, str]) -> list[Exchange]:
+    return [Exchange(question=question, answer=answer) for question, answer in pairs]
+
+
+def past_turns(*pairs: tuple[str, str]) -> list[tuple[str, str]]:
+    """Ask "Now?" after these exchanges: the turns Gemini gets before the question."""
+    engine = make_engine()
+    engine.stream("Now?", history=exchanges(*pairs))
+    *past, (role, prompt) = sent_turns(engine)
+    assert role == "user"
+    assert prompt.startswith("User Question: Now?")
+    return past
+
+
+def test_without_history_only_the_question_is_sent():
+    assert past_turns() == []
+
+
+def test_past_exchanges_come_before_the_question_oldest_first():
+    assert past_turns(("Q1", "A1"), ("Q2", "A2")) == [
+        ("user", "Q1"),
+        ("model", "A1"),
+        ("user", "Q2"),
+        ("model", "A2"),
+    ]
+
+
+def test_documents_are_sent_only_with_the_current_question():
+    engine = make_engine(nodes=[chunk("rules.md", "Bans first.")])
+    engine.stream("Now?", history=exchanges(("Q1", "A1")))
+    assert ["Bans first." in text for _, text in sent_turns(engine)] == [False, False, True]
+
+
+def test_past_answers_lose_their_citations_but_not_their_code():
+    """Numbers restart at each question: an old [1] could now point at another file."""
+    past = past_turns(("Q1", "Bans first [1]. Use `players[1]`."))
+    assert past[1] == ("model", "Bans first. Use `players[1]`.")
+
+
+def test_only_the_last_exchanges_are_sent():
+    past = past_turns(*[(f"Q{i}", f"A{i}") for i in range(1, 8)])
+    assert [text for role, text in past if role == "user"] == ["Q3", "Q4", "Q5", "Q6", "Q7"]
+
+
+def test_long_past_texts_are_cut():
+    past = past_turns(("q" * 9000, "a" * 9000))
+    assert [len(text) for _, text in past] == [8000, 8000]
+
+
+@pytest.mark.parametrize(
+    "unusable",
+    [
+        pytest.param(("", "A"), id="no-question"),
+        pytest.param(("Q", ""), id="no-answer"),
+        pytest.param(("Q", "  \n"), id="blank-answer"),
+        pytest.param(("Q", "[1]"), id="only-a-citation"),
+    ],
+)
+def test_empty_exchanges_are_skipped_and_do_not_use_up_the_limit(unusable):
+    """Gemini rejects empty turns."""
+    past = past_turns(*[(f"Q{i}", f"A{i}") for i in range(1, 6)], unusable)
+    assert [text for role, text in past if role == "user"] == ["Q1", "Q2", "Q3", "Q4", "Q5"]
+
+
+def test_query_sends_the_history_too():
+    engine = make_engine()
+    engine.query("Now?", history=exchanges(("Q1", "A1")))
+    assert sent_turns(engine)[:2] == [("user", "Q1"), ("model", "A1")]
+
+
+def test_the_document_search_uses_only_the_current_question():
+    engine = make_engine()
+    engine.stream("Now?", history=exchanges(("Q1", "A1")))
+    assert engine.retriever.questions == ["Now?"]
+
+
+def test_the_log_counts_past_exchanges_without_their_text(caplog):
+    with caplog.at_level("INFO", logger="app.engine"):
+        past_turns(("private question", "private answer"))
+    assert "past exchanges: 1" in caplog.text
+    assert "private" not in caplog.text
 
 
 @BOTH_STEPS

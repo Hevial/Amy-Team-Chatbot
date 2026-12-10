@@ -26,6 +26,13 @@ class TTSRequest(BaseModel):
     )
 
 
+class Exchange(BaseModel):
+    """One earlier question of the conversation, with the answer it got."""
+
+    question: str = Field(..., description="What the user asked.")
+    answer: str = Field(..., description="What Amy answered; its [n] citations are ignored.")
+
+
 class QueryRequest(BaseModel):
     """Payload for the RAG query endpoint."""
 
@@ -43,6 +50,21 @@ class QueryRequest(BaseModel):
     enable_google_search: bool | None = Field(
         default=None,
         description="Whether to use Google Search Grounding for live web info. If omitted, the server default from ENABLE_GOOGLE_SEARCH is used.",
+    )
+    history: list[Exchange] = Field(
+        default_factory=list,
+        description=(
+            "The conversation so far, oldest first, so follow-up questions make sense. "
+            "Only the latest exchanges are used, and very long texts are cut."
+        ),
+        examples=[
+            [
+                {
+                    "question": "How long is a tactical pause?",
+                    "answer": "A tactical pause lasts at most 60 seconds [1].",
+                }
+            ]
+        ],
     )
 
 

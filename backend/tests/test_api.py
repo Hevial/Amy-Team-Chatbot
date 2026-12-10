@@ -78,13 +78,16 @@ class FakeQueryEngine:
     def __init__(self, error=None, error_halfway=None):
         self.error = error
         self.error_halfway = error_halfway
+        self.history = None
 
-    def query(self, question, enable_google_search=False, top_k=None):
+    def query(self, question, enable_google_search=False, top_k=None, history=()):
+        self.history = history
         if self.error:
             raise self.error
         return "Bans come first [1].", [RULES], [WEB]
 
-    def stream(self, question, enable_google_search=False, top_k=None):
+    def stream(self, question, enable_google_search=False, top_k=None, history=()):
+        self.history = history
         if self.error:
             raise self.error
         return FakeAnswer(["Bans come ", "first [1]."], self.error_halfway)
@@ -162,7 +165,7 @@ class SlowQueryEngine:
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def query(self, question, enable_google_search=False, top_k=None):
+    def query(self, question, enable_google_search=False, top_k=None, history=()):
         self.started.set()
         # Bounded wait: if the server is blocked, the test fails instead of hanging.
         # Generous, so a slow CI machine cannot finish the query before /health returns.
@@ -304,6 +307,39 @@ async def test_stream_stops_reading_the_answer_when_the_user_leaves():
     await events.aclose()
 
     assert answer.closed
+
+
+# ---- Conversation history ----
+
+BOTH_ENDPOINTS = pytest.mark.parametrize("path", ["/query", "/query/stream"])
+
+
+@BOTH_ENDPOINTS
+def test_history_reaches_the_engine(fake_engine, path):
+    history = [{"question": "Q1", "answer": "A1"}, {"question": "Q2", "answer": "A2"}]
+    response = client.post(path, json={"question": "Now?", "history": history})
+    assert response.status_code == 200
+    assert [exchange.model_dump() for exchange in fake_engine.history] == history
+
+
+@BOTH_ENDPOINTS
+def test_history_is_optional(fake_engine, path):
+    assert client.post(path, json={"question": "Now?"}).status_code == 200
+    assert fake_engine.history == []
+
+
+@BOTH_ENDPOINTS
+def test_a_long_history_is_not_refused(fake_engine, path):
+    """The engine leaves out what is too much: the user must not see an error."""
+    history = [{"question": "q" * 30_000, "answer": "a" * 30_000}] * 20
+    response = client.post(path, json={"question": "Now?", "history": history})
+    assert response.status_code == 200
+
+
+@BOTH_ENDPOINTS
+def test_an_exchange_without_its_answer_is_refused(fake_engine, path):
+    response = client.post(path, json={"question": "Now?", "history": [{"question": "Q1"}]})
+    assert response.status_code == 422
 
 
 def test_frontend_dist_dir_points_at_frontend():
