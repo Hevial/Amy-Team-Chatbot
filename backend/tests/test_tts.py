@@ -105,6 +105,8 @@ def use_fake(service, **kwargs) -> FakeTextToSpeech:
         ),
         pytest.param("Hi\n```python\nx = 1\n```\nBye", "Hi\nBye", id="code-block"),
         pytest.param("Hi\n```python\nx = 1", "Hi", id="unclosed-code-block"),
+        pytest.param("Bans come first [1][3].", "Bans come first.", id="citations"),
+        pytest.param("**Bans** first [2], then picks.", "Bans first, then picks.", id="bold-cited"),
         pytest.param("Hello   world", "Hello world", id="extra-spaces"),
         pytest.param("a\n\n\nb", "a\nb", id="empty-lines"),
     ],
@@ -122,6 +124,7 @@ def test_clean_text_strips_markdown(markdown, expected):
         pytest.param("50% - 50%", id="spaced-dash"),
         pytest.param("1. First\n2. Second", id="numbered-list"),
         pytest.param("Best of 3 (Bo3)", id="parentheses"),
+        pytest.param("The first pick is picks[1]", id="index-not-a-citation"),
         pytest.param("Perché è così? 🎮", id="accents-and-emoji"),
     ],
 )

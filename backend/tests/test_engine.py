@@ -1,5 +1,5 @@
 """
-Tests for the Gemini error mapping and timeout in HybridRAGEngine.
+Tests for HybridRAGEngine: streaming, citations, Gemini error mapping and timeouts.
 
 The engine is built without __init__ (no ChromaDB, no API key): the retriever and the
 Gemini client are replaced by fakes, so each test decides which call fails and how.
@@ -25,34 +25,63 @@ def gemini_error(code: int, status: str, message: str = "provider detail"):
     return error_class(code, {"error": {"code": code, "message": message, "status": status}})
 
 
+def chunk(file_name: str, text: str, score: float = 0.5):
+    """A retrieved chunk, as the LlamaIndex retriever returns it."""
+    return SimpleNamespace(text=text, metadata={"file_name": file_name}, score=score)
+
+
+def piece(text: str | None, web: list[tuple[str, str]] | None = None):
+    """A piece of Gemini's streamed answer, optionally with Google Search results."""
+    candidates = []
+    if web:
+        grounding_chunks = [SimpleNamespace(web=SimpleNamespace(title=t, uri=u)) for t, u in web]
+        metadata = SimpleNamespace(grounding_chunks=grounding_chunks)
+        candidates = [SimpleNamespace(grounding_metadata=metadata)]
+    return SimpleNamespace(text=text, candidates=candidates)
+
+
 class FakeRetriever:
     """Stands in for the LlamaIndex retriever, which embeds the question with Gemini."""
 
-    def __init__(self, error=None):
+    def __init__(self, error=None, nodes=None):
         self.error = error
+        self.nodes = nodes or []
 
     def retrieve(self, question):
         if self.error:
             raise self.error
-        return []
+        return self.nodes
 
 
 class FakeModels:
-    """Stands in for client.models: returns an answer or fails."""
+    """Stands in for client.models: streams an answer, or fails before or during it."""
 
-    def __init__(self, error=None):
+    def __init__(self, error=None, pieces=None, error_after_pieces=None):
         self.error = error
+        self.pieces = pieces if pieces is not None else [piece("An "), piece("answer.")]
+        self.error_after_pieces = error_after_pieces
+        self.requests = []
+        self.closed = False
 
-    def generate_content(self, **kwargs):
-        if self.error:
-            raise self.error
-        return SimpleNamespace(text="An answer.", candidates=[])
+    def generate_content_stream(self, **kwargs):
+        self.requests.append(kwargs)
+        # Like the SDK: a generator, so nothing is sent until the first piece is read.
+        try:
+            if self.error:
+                raise self.error
+            yield from self.pieces
+            if self.error_after_pieces:
+                raise self.error_after_pieces
+        finally:
+            self.closed = True
 
 
-def make_engine(retrieval_error=None, generation_error=None) -> HybridRAGEngine:
+def make_engine(
+    retrieval_error=None, generation_error=None, nodes=None, **model_options
+) -> HybridRAGEngine:
     engine = HybridRAGEngine.__new__(HybridRAGEngine)
-    engine.retriever = FakeRetriever(retrieval_error)
-    engine.ai_client = SimpleNamespace(models=FakeModels(generation_error))
+    engine.retriever = FakeRetriever(retrieval_error, nodes)
+    engine.ai_client = SimpleNamespace(models=FakeModels(generation_error, **model_options))
     return engine
 
 
@@ -71,6 +100,121 @@ def test_query_returns_the_answer_when_gemini_works():
     assert answer == "An answer."
     assert internal == []
     assert web == []
+
+
+# ---- Streaming ----
+
+
+def test_stream_gives_the_answer_piece_by_piece():
+    answer = make_engine().stream("What is the ban phase?")
+    assert list(answer) == ["An ", "answer."]
+    assert answer.text == "An answer."
+
+
+def test_stream_skips_pieces_without_text():
+    """Some pieces carry only metadata (Google Search results): no empty text events."""
+    engine = make_engine(pieces=[piece("Hi"), piece(None), piece(""), piece(" there")])
+    assert list(engine.stream("Hello?")) == ["Hi", " there"]
+
+
+def test_stream_has_the_sources_before_any_text():
+    engine = make_engine(nodes=[chunk("rules.md", "Bans first.")])
+    answer = engine.stream("What comes first?")
+    assert [s["file_name"] for s in answer.sources] == ["rules.md"]
+    assert answer.text == ""
+
+
+def test_stream_reads_the_first_piece_before_returning():
+    """So a busy Gemini fails in stream() itself, while the endpoint can still send a 503."""
+    engine = make_engine(generation_error=gemini_error(503, "UNAVAILABLE"))
+    with pytest.raises(LLMBusyError):
+        engine.stream("What is the ban phase?")
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        pytest.param(gemini_error(503, "UNAVAILABLE"), LLMBusyError, id="busy"),
+        pytest.param(gemini_error(429, "RESOURCE_EXHAUSTED"), LLMRateLimitError, id="rate-limit"),
+        pytest.param(httpx.RemoteProtocolError("dropped"), LLMBusyError, id="connection-dropped"),
+    ],
+)
+def test_stream_failure_halfway_is_mapped_like_at_the_start(error, expected):
+    engine = make_engine(pieces=[piece("Bans ")], error_after_pieces=error)
+    pieces = iter(engine.stream("What comes first?"))
+    assert next(pieces) == "Bans "
+    with pytest.raises(expected):
+        next(pieces)
+
+
+def test_closing_the_stream_early_stops_reading_from_gemini():
+    """When the user leaves, the rest of the answer must not be read for nothing."""
+    engine = make_engine()
+    answer = engine.stream("What is the ban phase?")  # kept alive, like the endpoint does
+    pieces = iter(answer)
+    assert next(pieces) == "An "
+    pieces.close()
+    assert engine.ai_client.models.closed
+
+
+def test_stream_collects_web_sources_once_each():
+    engine = make_engine(
+        pieces=[
+            piece("Patch 14 [1].", web=[("Patch notes", "https://example.com/patch")]),
+            piece(
+                None, web=[("Patch notes", "https://example.com/patch"), ("Wiki", "https://w.io")]
+            ),
+        ]
+    )
+    answer = engine.stream("What changed?")
+    list(answer)
+    assert answer.web_sources == [
+        {"title": "Patch notes", "url": "https://example.com/patch"},
+        {"title": "Wiki", "url": "https://w.io"},
+    ]
+
+
+# ---- Citations ----
+
+
+def test_chunks_of_the_same_file_share_one_number():
+    """One number per file: [1] always means the same file, which is listed once."""
+    engine = make_engine(
+        nodes=[
+            chunk("rules.md", "Bans first.", 0.9),
+            chunk("patch.md", "Timers changed.", 0.8),
+            chunk("rules.md", "Picks second.", 0.7),
+        ]
+    )
+    answer = engine.stream("What comes first?")
+
+    assert [(s["number"], s["file_name"]) for s in answer.sources] == [
+        (1, "rules.md"),
+        (2, "patch.md"),
+    ]
+    # The best chunk is what the user sees; the prompt gets all of them.
+    assert answer.sources[0]["text"] == "Bans first."
+    assert answer.sources[0]["score"] == 0.9
+    prompt = engine.ai_client.models.requests[0]["contents"]
+    assert prompt.count("[1] (File: rules.md)") == 1
+    assert "[2] (File: patch.md)" in prompt
+    assert prompt.index("Bans first.") < prompt.index("Picks second.") < prompt.index("[2]")
+
+
+def test_prompt_says_when_no_documents_were_found():
+    engine = make_engine()
+    engine.stream("What comes first?")
+    assert "(None available)" in engine.ai_client.models.requests[0]["contents"]
+
+
+def test_query_returns_only_the_cited_documents():
+    engine = make_engine(
+        nodes=[chunk("rules.md", "Bans first."), chunk("patch.md", "Timers changed.")],
+        pieces=[piece("Timers changed "), piece("[2].")],
+    )
+    answer, documents, _ = engine.query("What changed?")
+    assert answer == "Timers changed [2]."
+    assert [(d["number"], d["file_name"]) for d in documents] == [(2, "patch.md")]
 
 
 @BOTH_STEPS

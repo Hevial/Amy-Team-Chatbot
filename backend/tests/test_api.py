@@ -1,5 +1,7 @@
 import asyncio
+import json
 import threading
+import time
 
 import httpx
 import pytest
@@ -33,18 +35,59 @@ def test_query_without_engine():
     assert "Query engine is not initialized" in response.json()["detail"]
 
 
-class FakeQueryEngine:
-    """Stands in for HybridRAGEngine: returns a fixed answer or fails."""
+RULES = {"number": 1, "text": "Bans happen before picks.", "file_name": "rules.md", "score": 0.9}
+PATCH = {"number": 2, "text": "Timers were reduced.", "file_name": "patch.md", "score": 0.7}
+WEB = {"title": "Patch notes", "url": "https://example.com/patch"}
 
-    def __init__(self, error=None):
+
+class FakeAnswer:
+    """Stands in for AnswerStream: gives its pieces, then optionally fails."""
+
+    def __init__(self, pieces, error=None):
+        self.sources = [RULES, PATCH]
+        self.web_sources = [WEB]
+        self.pieces = pieces
         self.error = error
+        self.closed = False
+        # Kept here, so the iterator outlives whoever reads it: only an explicit close(),
+        # not Python freeing it, can set `closed`.
+        self._iterator = self._read()
+
+    def __iter__(self):
+        return self._iterator
+
+    def _read(self):
+        try:
+            yield from self.pieces
+            if self.error:
+                raise self.error
+        finally:
+            self.closed = True
+
+    def cited_sources(self):
+        return [RULES]
+
+
+class FakeQueryEngine:
+    """Stands in for HybridRAGEngine: returns a fixed answer or fails.
+
+    `error` fails before any text (like a busy Gemini); `error_halfway` fails after the
+    first piece of a streamed answer.
+    """
+
+    def __init__(self, error=None, error_halfway=None):
+        self.error = error
+        self.error_halfway = error_halfway
 
     def query(self, question, enable_google_search=False, top_k=None):
         if self.error:
             raise self.error
-        internal = [{"text": "Bans happen before picks.", "file_name": "rules.md", "score": 0.9}]
-        web = [{"title": "Patch notes", "url": "https://example.com/patch"}]
-        return "Bans come first.", internal, web
+        return "Bans come first [1].", [RULES], [WEB]
+
+    def stream(self, question, enable_google_search=False, top_k=None):
+        if self.error:
+            raise self.error
+        return FakeAnswer(["Bans come ", "first [1]."], self.error_halfway)
 
 
 @pytest.fixture
@@ -59,10 +102,13 @@ def test_query_returns_the_answer_and_its_sources(fake_engine):
     response = client.post("/query", json={"question": "What comes first?"})
     assert response.status_code == 200
     data = response.json()
-    assert data["answer"] == "Bans come first."
+    assert data["answer"] == "Bans come first [1]."
     assert [s["source_type"] for s in data["sources"]] == ["document", "web"]
     assert data["sources"][0]["file_name"] == "rules.md"
+    # The id matches the [1] in the answer.
+    assert data["sources"][0]["id"] == 1
     assert data["sources"][1]["url"] == "https://example.com/patch"
+    assert data["sources"][1]["id"] is None
 
 
 @pytest.mark.parametrize(
@@ -147,6 +193,117 @@ async def test_a_slow_query_does_not_block_other_requests(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["answer"] == "Bans come first."
+
+
+# ---- /query/stream ----
+
+
+def read_events(response) -> list[tuple[str, dict]]:
+    """Parse a Server-Sent Events body into (event name, JSON data) pairs."""
+    events = []
+    for block in response.text.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.split("\n"))
+        events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+def test_stream_sends_sources_then_the_text_then_done(fake_engine):
+    response = client.post("/query/stream", json={"question": "What comes first?"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"
+    events = read_events(response)
+    assert [name for name, _ in events] == ["sources", "delta", "delta", "done"]
+
+    sources = events[0][1]["sources"]
+    assert [(s["id"], s["file_name"]) for s in sources] == [(1, "rules.md"), (2, "patch.md")]
+    assert "".join(data["text"] for name, data in events if name == "delta") == (
+        "Bans come first [1]."
+    )
+    done = events[-1][1]
+    assert done["cited_ids"] == [1]
+    assert [w["url"] for w in done["web_sources"]] == ["https://example.com/patch"]
+    assert done["query_time_ms"] >= 0
+
+
+def test_stream_sends_long_excerpts_shortened(fake_engine, monkeypatch):
+    monkeypatch.setitem(RULES, "text", "x" * 2000)
+    response = client.post("/query/stream", json={"question": "What comes first?"})
+    excerpt = read_events(response)[0][1]["sources"][0]["text"]
+    assert excerpt == "x" * 500 + "..."
+
+
+def test_stream_without_engine_returns_503():
+    response = client.post("/query/stream", json={"question": "Test question"})
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status", "says"),
+    [
+        pytest.param(LLMBusyError("internal detail"), 503, "busy", id="busy"),
+        pytest.param(LLMRateLimitError("internal detail"), 429, "too many", id="rate-limit"),
+        pytest.param(RuntimeError("internal detail"), 500, "error", id="unexpected"),
+    ],
+)
+def test_stream_errors_before_any_text_keep_their_http_status(
+    fake_engine, error, expected_status, says
+):
+    """Nothing was sent yet: the frontend gets the same errors as from /query."""
+    fake_engine.error = error
+    response = client.post("/query/stream", json={"question": "What comes first?"})
+    assert response.status_code == expected_status
+    detail = response.json()["detail"].lower()
+    assert says in detail
+    assert "internal detail" not in detail
+
+
+def test_stream_busy_before_any_text_says_when_to_retry(fake_engine):
+    fake_engine.error = LLMBusyError("internal detail")
+    response = client.post("/query/stream", json={"question": "What comes first?"})
+    assert int(response.headers["retry-after"]) > 0
+
+
+@pytest.mark.parametrize(
+    ("error", "says"),
+    [
+        pytest.param(LLMBusyError("internal detail"), "busy", id="busy"),
+        pytest.param(LLMRateLimitError("internal detail"), "too many", id="rate-limit"),
+        pytest.param(RuntimeError("internal detail"), "error", id="unexpected"),
+    ],
+)
+def test_stream_failure_halfway_ends_with_an_error_event(fake_engine, error, says):
+    """The status (200) is already sent: the failure is reported inside the stream."""
+    fake_engine.error_halfway = error
+    response = client.post("/query/stream", json={"question": "What comes first?"})
+
+    assert response.status_code == 200
+    events = read_events(response)
+    assert [name for name, _ in events] == ["sources", "delta", "delta", "error"]
+    detail = events[-1][1]["detail"].lower()
+    assert says in detail
+    assert "internal detail" not in detail
+
+
+def test_stream_unexpected_failure_halfway_is_logged(fake_engine, caplog):
+    fake_engine.error_halfway = RuntimeError("bug")
+    with caplog.at_level("ERROR"):
+        client.post("/query/stream", json={"question": "What comes first?"})
+    assert any(r.exc_info for r in caplog.records if r.levelname == "ERROR")
+
+
+@pytest.mark.asyncio
+async def test_stream_stops_reading_the_answer_when_the_user_leaves():
+    """Leaving closes the events; the answer must then stop reading from Gemini."""
+    answer = FakeAnswer(["Bans ", "come ", "first."])
+    events = main_module._answer_events(answer, time.perf_counter())
+
+    assert (await anext(events)).startswith("event: sources")
+    assert (await anext(events)).startswith("event: delta")
+    await events.aclose()
+
+    assert answer.closed
 
 
 def test_frontend_dist_dir_points_at_frontend():

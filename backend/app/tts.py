@@ -14,6 +14,7 @@ from collections import OrderedDict
 from elevenlabs.client import AsyncElevenLabs
 from elevenlabs.core.api_error import ApiError
 
+from app.citations import strip_citations
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -62,11 +63,13 @@ def _error_code(body: object) -> str | None:
 
 
 def clean_text_for_speech(text: str) -> str:
-    """Strip Markdown so the voice reads the words, not the symbols.
+    """Strip Markdown and citations so the voice reads the words, not the symbols.
 
-    The order matters: whole blocks first, then the markers at the start of a line,
+    The order matters: citations first (they are told apart from code and links only while
+    those are still there), then whole blocks, then the markers at the start of a line,
     then inline markup. Line breaks are kept, because the voice reads them as pauses.
     """
+    text = strip_citations(text)  # "[1]" would be read aloud as "one"
     # Blocks
     text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)  # drop code blocks entirely
     text = re.sub(r"```.*", "", text, flags=re.DOTALL)  # unclosed block: drop to the end
