@@ -4,7 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { fakeBackend, sse } from "@/test/fake-backend"
 
-import { useChat, type AssistantMessage, type SendOptions } from "./use-chat"
+import {
+  recentExchanges,
+  useChat,
+  type AnswerStatus,
+  type AssistantMessage,
+  type ChatMessage,
+  type SendOptions,
+} from "./use-chat"
 
 const OPTIONS: SendOptions = { deepSearch: false, webSearch: false }
 const DONE = {
@@ -29,8 +36,75 @@ async function startChat(...replies: Parameters<typeof fakeBackend>) {
   return { backend, chat, sent }
 }
 
+/** A chat whose first question got a complete answer; the next one streams. */
+async function startAnsweredChat() {
+  const { backend, chat, sent } = await startChat("stream", "stream")
+  await waitFor(() => expect(backend.streams).toHaveLength(1))
+  backend.streams[0].write(sse("delta", { text: "Bans first [1]." }))
+  backend.streams[0].write(sse("done", DONE))
+  await act(() => sent)
+  return { backend, chat }
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+/** Question number n and its answer, as the chat keeps them. */
+function exchange(
+  n: number,
+  status: AnswerStatus = "done",
+  text = `A${n}`
+): ChatMessage[] {
+  return [
+    { id: `q${n}`, role: "user", text: `Q${n}` },
+    {
+      id: `a${n}`,
+      role: "assistant",
+      text,
+      status,
+      sources: [],
+      citedIds: [],
+      webSources: [],
+    },
+  ]
+}
+
+describe("recentExchanges", () => {
+  it("pairs each question with its answer, oldest first", () => {
+    expect(recentExchanges([...exchange(1), ...exchange(2)])).toEqual([
+      { question: "Q1", answer: "A1" },
+      { question: "Q2", answer: "A2" },
+    ])
+  })
+
+  it("keeps a stopped answer that has some text", () => {
+    expect(recentExchanges(exchange(1, "stopped", "Half"))).toEqual([
+      { question: "Q1", answer: "Half" },
+    ])
+  })
+
+  it.each([
+    ["was stopped before any text", exchange(1, "stopped", "")],
+    ["failed", exchange(1, "error", "")],
+    ["failed halfway", exchange(1, "error", "Half")],
+  ])("leaves out an answer that %s, with its question", (_, unusable) => {
+    expect(recentExchanges([...unusable, ...exchange(2)])).toEqual([
+      { question: "Q2", answer: "A2" },
+    ])
+  })
+
+  it("keeps the last 5 exchanges, not counting the ones left out", () => {
+    const answered = [1, 2, 3, 4, 5, 6].flatMap((n) => exchange(n))
+    const recent = recentExchanges([...answered, ...exchange(7, "error")])
+    expect(recent.map(({ question }) => question)).toEqual([
+      "Q2",
+      "Q3",
+      "Q4",
+      "Q5",
+      "Q6",
+    ])
+  })
 })
 
 describe("useChat", () => {
@@ -87,6 +161,7 @@ describe("useChat", () => {
       question: "Why?",
       top_k: 15,
       enable_google_search: true,
+      history: [],
     })
     act(() => chat.result.current.stop())
   })
@@ -188,6 +263,7 @@ describe("useChat", () => {
     // The old answer winding down must not free the chat for a second question.
     expect(chat.result.current.isBusy).toBe(true)
     await waitFor(() => expect(backend.streams).toHaveLength(2))
+    expect(backend.requests[1].history).toEqual([])
     backend.streams[1].write(sse("delta", { text: "New" }))
     backend.streams[1].write(sse("done", DONE))
     await act(() => next)
@@ -197,6 +273,32 @@ describe("useChat", () => {
       { role: "assistant", text: "New", status: "done" },
     ])
     expect(chat.result.current.isBusy).toBe(false)
+  })
+
+  it("sends the conversation so far with the next question", async () => {
+    const { backend, chat } = await startAnsweredChat()
+    act(() => {
+      void chat.result.current.send("And picks?", OPTIONS)
+    })
+
+    await waitFor(() => expect(backend.requests).toHaveLength(2))
+    expect(backend.requests[1]).toMatchObject({
+      question: "And picks?",
+      history: [{ question: "Why bans first?", answer: "Bans first [1]." }],
+    })
+    act(() => chat.result.current.stop())
+  })
+
+  it("sends no conversation after starting over", async () => {
+    const { backend, chat } = await startAnsweredChat()
+    act(() => chat.result.current.reset())
+    act(() => {
+      void chat.result.current.send("And picks?", OPTIONS)
+    })
+
+    await waitFor(() => expect(backend.requests).toHaveLength(2))
+    expect(backend.requests[1].history).toEqual([])
+    act(() => chat.result.current.stop())
   })
 
   it("stops the answer when the chat goes away", async () => {

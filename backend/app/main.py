@@ -274,6 +274,7 @@ def query_assistant(request: QueryRequest):
             question=request.question,
             enable_google_search=_resolve_google_search(request),
             top_k=request.top_k,
+            history=request.history,
         )
     except Exception as e:
         raise _answer_failed(e, request.question) from e
@@ -380,6 +381,7 @@ def stream_query(request: QueryRequest):
             question=request.question,
             enable_google_search=_resolve_google_search(request),
             top_k=request.top_k,
+            history=request.history,
         )
     except Exception as e:
         raise _answer_failed(e, request.question) from e

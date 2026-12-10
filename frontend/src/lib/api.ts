@@ -1,9 +1,17 @@
 import { createSseParser } from "@/lib/sse"
 
+/** An earlier question of the conversation, with the answer it got. */
+export interface Exchange {
+  question: string
+  answer: string
+}
+
 export interface QueryRequest {
   question: string
   top_k?: number
   enable_google_search?: boolean
+  /** The conversation so far, oldest first, so follow-up questions make sense. */
+  history?: Exchange[]
 }
 
 export interface SourceNode {

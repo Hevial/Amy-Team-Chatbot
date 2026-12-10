@@ -1,5 +1,7 @@
 """Tests for the inline citations: which [n] count as citations, and removing them."""
 
+import time
+
 import pytest
 
 from app.citations import cited_numbers, strip_citations
@@ -60,3 +62,13 @@ def test_citations_after_code_still_count():
 )
 def test_strip_citations(text, expected):
     assert strip_citations(text) == expected
+
+
+def test_a_long_run_of_spaces_does_not_slow_down_the_search():
+    """Anyone can send one: while it is searched, the server answers nobody else."""
+    text = "a" + " " * 20_000 + "b [1]"
+    start = time.perf_counter()
+    assert strip_citations(text) == "a" + " " * 20_000 + "b"
+    # A few milliseconds when the time grows with the length, seconds when it grows with
+    # its square: the limit is far from both, so a slow machine cannot fail the test.
+    assert time.perf_counter() - start < 1

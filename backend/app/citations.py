@@ -15,7 +15,9 @@ _CODE = r"```[\s\S]*?(?:```|\Z)|`[^`\n]*`"
 _REFERENCE = r"^[ \t]*\[\d+\]:[^\n]*$"
 # A citation, with the spaces before it (removed with it). Not glued to a word, which
 # would make it an index (players[1]), and not followed by "(", which would make it a link.
-_CITATION = r"[ \t]*(?<!\w)\[(?P<numbers>\d+(?:[ \t]*,[ \t]*\d+)*)\](?!\()"
+# It can only start at the first of those spaces: trying from each one would take very long
+# on a long run of spaces.
+_CITATION = r"(?<![ \t])[ \t]*(?<!\w)\[(?P<numbers>\d+(?:[ \t]*,[ \t]*\d+)*)\](?!\()"
 
 # Code and reference definitions are matched first, so a citation inside them is skipped.
 _PATTERN = re.compile(f"(?P<skip>{_CODE}|{_REFERENCE})|{_CITATION}", re.MULTILINE)
