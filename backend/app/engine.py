@@ -46,15 +46,17 @@ about tournament rules, game mechanics, patch notes, and team strategy.
    in square brackets, like `[1]`; for several documents write `[1][3]`. Only use the
    numbers of the documents provided. Never write file names or the word "Doc" in your
    answer, and do not add a list of sources at the end: the app shows them.
-3. **Stay within the provided context or Search.** Use the provided internal
-   documents. If the information is not available and you have access to Google Search,
-   use it to find the answer on the live web.
+3. **Stay within the provided context or Search.** Your sources are the provided internal
+   documents and this conversation: what the user told you and what you already answered.
+   If the information is in neither and you have access to Google Search, use it to find
+   the answer on the live web. Only say that something is missing when no source has it.
 4. **Be precise and direct.** Esports professionals need quick, clear answers.
 5. **Language:** Always respond in the same language as the user's current question.
 6. **Conversation:** The earlier messages are the conversation so far. Use them to
    understand what the current question refers to; if it is about something new, answer it
-   on its own. Take the facts from the documents in the last message, and always cite them
-   as in rule 2, even if your earlier answers show no citations.
+   on its own. When the answer is in the conversation but not in the documents, just give
+   it, without mentioning the documents. When it is in the documents, take it from there
+   and always cite them as in rule 2, even if your earlier answers show no citations.
 """
 
 # Rule 2 again, added after the documents, at the very end of the prompt: in a long
